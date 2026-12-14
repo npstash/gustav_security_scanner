@@ -238,8 +238,13 @@ for one run. Each batch of candidates is
 one session with a new chat: the service creates it with the model, the effort and the tools of `planner`, sends one
 command, reads the reply, and deletes the session and then its chat. The user of the session is the client ID
 `gustaw_security_scanner`. The chat is in the workspace `planner.workspace` below the folder of this user at the agent;
-the service makes the folder. A failed deletion is not an error of the plan. The message holds the instructions and
-the candidates as JSON.
+the service makes the folder. The message holds the instructions and the candidates as JSON.
+
+- `planner.timeout_seconds` limits the creation of the session and the wait for the reply. The cleanup runs after
+  this limit: a reply that came is kept.
+- After a timeout, the service interrupts the command first. Then it deletes the session and the chat.
+- The service tries each step of the cleanup. A failed step is a WARNING in the log with the session ID and the chat
+  ID. It is not an error of the plan.
 [planner.py](src/gustaw_security_scanner/planner.py) has the instructions.
 
 The broker uses TLS. `planner.cert_file` is the certificate of the broker in the container. The client trusts only

@@ -29,29 +29,57 @@ class BrokerAsker(Asker):
 
     def ask(self, title: str, text: str) -> str:
         try:
-            return asyncio.run(asyncio.wait_for(self._ask(text), self._settings.timeout_seconds))
-        except TimeoutError:
-            raise PlanError(f"no reply in {self._settings.timeout_seconds} s") from None
+            return asyncio.run(self._ask(text=text))
         except abc_.BrokerError as exc:
             raise PlanError(f"broker: {exc}") from None
 
     async def _ask(self, text: str) -> str:
+        """Create the session, wait for the reply until the timeout, then clean up outside the timeout."""
         s = self._settings
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + s.timeout_seconds
         tools = abc_.ToolPolicy(allow=s.allow_tools, deny=())
         async with abc_.HttpBrokerClient(s.url, self._username, self._password, CLIENT_ID,
                                          cert_file=s.cert_file) as broker:
             chat = abc_.NewChat(workspace=s.workspace, model=s.model, effort=s.effort, force=True)
-            session = await broker.create_session(s.agent, USER, chat, tools=tools)
-            chat_id = session.created.chat.id if session.created is not None else None
             try:
-                return await _reply(session, text)
+                session = await asyncio.wait_for(
+                    broker.create_session(agent=s.agent, user=USER, chat=chat, tools=tools), s.timeout_seconds)
+            except TimeoutError:
+                raise PlanError(f"no reply in {s.timeout_seconds} s") from None
+            chat_id = session.created.chat.id if session.created is not None else None
+            timed_out = False
+            try:
+                return await asyncio.wait_for(_reply(session, text), max(deadline - loop.time(), 0))
+            except TimeoutError:
+                timed_out = True
+                raise PlanError(f"no reply in {s.timeout_seconds} s") from None
             finally:
-                with contextlib.suppress(abc_.BrokerError):
-                    await session.close()
-                    await broker.delete_session(s.agent, session.session_id)
-                    # The deletion of a session keeps its chat.
-                    if chat_id is not None:
-                        await broker.delete_chat(s.agent, chat_id)
+                await _cleanup(broker=broker, agent=s.agent, session=session, chat_id=chat_id, interrupt=timed_out)
+
+
+async def _cleanup(broker: abc_.BrokerClient, agent: str, session: abc_.SessionClient, chat_id: str | None,
+                   interrupt: bool) -> None:
+    """Stop a command that still runs, then delete the session and its chat. Try each step; log each failure."""
+    session_id = session.session_id
+    if interrupt:
+        try:
+            await session.interrupt()
+        except abc_.BrokerError as exc:
+            log.warning("planner: the interrupt of the session %s failed: %s", session_id, exc)
+    await session.close()
+    try:
+        await broker.delete_session(agent=agent, session_id=session_id)
+    except abc_.BrokerError as exc:
+        log.warning("planner: the deletion of the session %s failed: %s", session_id, exc)
+    # The deletion of a session keeps its chat.
+    if chat_id is None:
+        log.warning("planner: the session %s gave no chat; no chat is deleted", session_id)
+        return
+    try:
+        await broker.delete_chat(agent=agent, chat_id=chat_id)
+    except abc_.BrokerError as exc:
+        log.warning("planner: the deletion of the chat %s of the session %s failed: %s", chat_id, session_id, exc)
 
 
 async def _reply(session: abc_.SessionClient, text: str) -> str:
