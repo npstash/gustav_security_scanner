@@ -1,7 +1,7 @@
-"""The planner agent through the Agent Broker: one session for each message, with a fixed model and tools.
+"""The planner agent through the Agent Broker: one session with a new chat for each message, a fixed model and tools.
 
-The session has only the tools of the configuration, e.g. web search and web fetch. The session is deleted
-after the reply.
+The user of the session is the client ID. The session has only the tools of the configuration, e.g. web search and
+web fetch. The session and its chat are deleted after the reply.
 """
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ from .planner import Asker, PlanError
 log = logging.getLogger(__name__)
 
 CLIENT_ID = "gustaw_security_scanner"
+USER = CLIENT_ID      # the user of each session at the Agent Broker
 
 
 class BrokerAsker(Asker):
@@ -39,13 +40,18 @@ class BrokerAsker(Asker):
         tools = abc_.ToolPolicy(allow=s.allow_tools, deny=())
         async with abc_.HttpBrokerClient(s.url, self._username, self._password, CLIENT_ID,
                                          cert_file=s.cert_file) as broker:
-            session = await broker.create_session(s.agent, s.workspace, s.model, s.effort, tools, force=True)
+            chat = abc_.NewChat(workspace=s.workspace, model=s.model, effort=s.effort, force=True)
+            session = await broker.create_session(s.agent, USER, chat, tools=tools)
+            chat_id = session.created.chat.id if session.created is not None else None
             try:
                 return await _reply(session, text)
             finally:
                 with contextlib.suppress(abc_.BrokerError):
                     await session.close()
                     await broker.delete_session(s.agent, session.session_id)
+                    # The deletion of a session keeps its chat.
+                    if chat_id is not None:
+                        await broker.delete_chat(s.agent, chat_id)
 
 
 async def _reply(session: abc_.SessionClient, text: str) -> str:

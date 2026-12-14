@@ -235,8 +235,11 @@ An agent of the Agent Broker makes the plan. `planner.models` lists the models t
 `agent:model`, e.g. `claude:sonnet` or `opencode:cloudflare/@cf/openai/gpt-oss-120b`; `planner.model` is the default.
 `planner.agents` gives the tools and the effort of each agent. `scan --model <agent:model>` uses another listed model
 for one run. Each batch of candidates is
-one session: the service creates it with the model, the effort and the tools of `planner`, sends one command, reads
-the reply, and deletes the session. The message holds the instructions and the candidates as JSON.
+one session with a new chat: the service creates it with the model, the effort and the tools of `planner`, sends one
+command, reads the reply, and deletes the session and then its chat. The user of the session is the client ID
+`gustaw_security_scanner`. The chat is in the workspace `planner.workspace` below the folder of this user at the agent;
+the service makes the folder. A failed deletion is not an error of the plan. The message holds the instructions and
+the candidates as JSON.
 [planner.py](src/gustaw_security_scanner/planner.py) has the instructions.
 
 The broker uses TLS. `planner.cert_file` is the certificate of the broker in the container. The client trusts only
