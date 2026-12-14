@@ -154,3 +154,4 @@
 - 20261211-02 Nestor 963821b96027 A tag gustaw_security_scanner-vX.Y.Z runs the tests, builds the image from the repository files only, pushes ghcr.io/npstash/gustaw_security_scanner:X.Y.Z and :latest, and publishes a release with the deploy bundle and SHA256SUMS; this replaces update.sh and the lookups of other repositories
 - 20261211-03 Nestor 963821b96027 The client of the Agent Broker and the client of hostops are release wheels pinned by URL; the own hostops client is removed
 - 20261212-01 Nestor 565bbb013cff The service uses maya-auth 0.0.5 and needs a credential daemon with its socket protocol: the result of secrets.get is {url, authority_info, secrets}
+- 20261214-01 Nestor 34d870f4ac42 The scanner names its client ID as its user at the Agent Broker; each message is one session with a new chat, and the scanner deletes the session and then the chat after the reply
