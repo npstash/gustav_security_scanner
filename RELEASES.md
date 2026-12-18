@@ -1,0 +1,28 @@
+# Releases
+
+## 0.0.3 — 2026-12-14 — 34d870f4ac42
+
+### Functional changes
+- The scanner uses the client library 0.1.0 of the Agent Broker. It names its client ID as its user.
+- Each message to the planner has its own session with a new chat. The scanner deletes both after the reply.
+- `planner.timeout_seconds` limits the creation of the session and the wait for the reply.
+- The cleanup runs after the time limit. A slow or failed cleanup does not discard a reply that came.
+- After a timeout, the scanner interrupts the command of the planner before the cleanup.
+- The scanner tries each cleanup step. It logs a failed step as a warning.
+
+## 0.0.2 — 2026-12-11 — 565bbb013cff
+
+### Functional changes
+- The service needs a credential daemon of maya-auth 0.0.5.
+
+## 0.0.1 — 2026-12-11 — 963821b96027
+
+### Functional changes
+- The service scans the host and the image of each container with Trivy.
+- An agent of the Agent Broker plans the fixes.
+- Mattermost gets a summary and one post for each fix.
+- The service runs the low-impact fixes. Each other fix runs after an approval in Mattermost.
+- A person can approve, ignore, unignore or mark a manual fix as done.
+- `scan --dry-run` makes a dry run.
+- The service gets its secrets from the credential store of maya-auth 0.0.4.
+- A version tag publishes the image and a release with the deploy bundle.
