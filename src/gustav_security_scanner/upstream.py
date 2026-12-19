@@ -77,7 +77,7 @@ class UpstreamChecker:
 
 @dataclass(frozen=True)
 class BaseImageCheck:
-    """The base image of a local image (its label gustaw.base.image), and the current digest of its tag."""
+    """The base image of a local image (its label gustav.base.image), and the current digest of its tag."""
 
     reference: str  # the value of the label, e.g. ubuntu:26.04@sha256:...
     image: ImageName | None

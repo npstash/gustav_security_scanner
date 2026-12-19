@@ -10,9 +10,9 @@ import yaml
 
 from .jsonutil import as_bool, as_dict, as_int, as_str, opt_str, str_list
 
-APP_FOLDER = Path("gustaw_security_scanner")
+APP_FOLDER = Path("gustav_security_scanner")
 CONFIG_FILE = "config.yaml"
-HOSTOPS_SOCKET = "/run/gustaw/hostops.sock"  # the default of docker.hostops
+HOSTOPS_SOCKET = "/run/gustav/hostops.sock"  # the default of docker.hostops
 BROKER_USERNAME = "broker_username"  # the name of the login of the Agent Broker in credentials.secrets
 BROKER_PASSWORD = "broker_password"
 
@@ -44,7 +44,7 @@ class Folders:
             data=xdg("XDG_DATA_HOME", ".local/share"),
             state=xdg("XDG_STATE_HOME", ".local/state"),
             cache=cache,
-            trivy_cache=env.get("GUSTAW_SECURITY_SCANNER_TRIVY_CACHE_DIR", f"{cache}-trivy"),
+            trivy_cache=env.get("GUSTAV_SECURITY_SCANNER_TRIVY_CACHE_DIR", f"{cache}-trivy"),
         )
 
 
@@ -110,8 +110,8 @@ class DockerSettings:
 class LocalImage:
     """A local image: the folder of its project in the workspace and its folder in the deployment project."""
 
-    project_folder: str  # e.g. projects/gustaw/gustaw_agent_broker
-    deploy_folder: str  # e.g. gustaw_agent_broker
+    project_folder: str  # e.g. projects/gustav/gustav_agent_broker
+    deploy_folder: str  # e.g. gustav_agent_broker
     dockerfile: str = "Dockerfile"  # the Dockerfile in the project folder, e.g. components/broker_service/Dockerfile
 
 
@@ -122,7 +122,7 @@ class DeploymentSettings:
     workspace_folder: str  # the deployment project in the workspace, e.g. projects/deployment_nuc15
     host_clone: str  # the clone on the host, e.g. /home/<user>/repos/deployment_<host>
     host_name: str  # the name of the host in the steps, e.g. nuc15
-    local_images: dict[str, LocalImage]  # the image repository, e.g. gustaw_agent_broker
+    local_images: dict[str, LocalImage]  # the image repository, e.g. gustav_agent_broker
 
 
 @dataclass(frozen=True)
@@ -277,7 +277,7 @@ def parse(raw: object) -> Settings:
                 agent="", model="", effort=None, allow_tools=(),
                 models=tuple(str_list(pl.get("models"), "planner.models")),
                 agents=agents,
-                workspace=as_str(pl.get("workspace", "gustaw_security_scanner"), "planner.workspace"),
+                workspace=as_str(pl.get("workspace", "gustav_security_scanner"), "planner.workspace"),
                 batch=as_int(pl.get("batch", 5), "planner.batch"),
                 timeout_seconds=as_int(pl.get("timeout_seconds", 1800), "planner.timeout_seconds"),
             ),

@@ -7,7 +7,7 @@ from .host import ContainerInfo, HostAccess, HostError, ImageInfo
 from .models import ComposeRef, ScanMethod, Target, TargetKind
 
 HOST_TARGET_ID = "host"
-BASE_IMAGE_LABEL = "gustaw.base.image"  # the base image of a local build: <name>:<tag>@sha256:<digest>
+BASE_IMAGE_LABEL = "gustav.base.image"  # the base image of a local build: <name>:<tag>@sha256:<digest>
 
 
 class InventoryError(RuntimeError):

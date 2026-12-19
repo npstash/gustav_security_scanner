@@ -8,19 +8,19 @@ from pathlib import Path
 import pytest
 import yaml
 from fakes import settings, trivy_report
-from gustaw_hostops_client import DockerObject, JsonValue, PackageJobResult, RunSpec, StreamData
-from gustaw_hostops_client.fake import FakeHost, fake_hostops
+from gustav_hostops_client import DockerObject, JsonValue, PackageJobResult, RunSpec, StreamData
+from gustav_hostops_client.fake import FakeHost, fake_hostops
 
-from gustaw_security_scanner.config import Folders
-from gustaw_security_scanner.executor import Executor
-from gustaw_security_scanner.exposure import annotate
-from gustaw_security_scanner.hostops import HostopsHost
-from gustaw_security_scanner.inventory import collect
-from gustaw_security_scanner.models import ActionStatus, FixAction, FixKind, Impact, Risk, ScanMethod, Target, TargetKind
-from gustaw_security_scanner.trivy import TrivyScanner
+from gustav_security_scanner.config import Folders
+from gustav_security_scanner.executor import Executor
+from gustav_security_scanner.exposure import annotate
+from gustav_security_scanner.hostops import HostopsHost
+from gustav_security_scanner.inventory import collect
+from gustav_security_scanner.models import ActionStatus, FixAction, FixKind, Impact, Risk, ScanMethod, Target, TargetKind
+from gustav_security_scanner.trivy import TrivyScanner
 
 PROJECT = Path(__file__).resolve().parent.parent
-HOST_CACHE_HOME = "/home/gustaw/.cache"
+HOST_CACHE_HOME = "/home/gustav/.cache"
 DIGEST = "sha256:" + "1" * 64
 LOCAL_ID = "sha256:" + "2" * 64
 BASE = "ubuntu:26.04@sha256:" + "d" * 64
@@ -51,7 +51,7 @@ def list_container(name: str, image_id: str, image: str, project: str = "", serv
 
 def folders(tmp_path: Path) -> Folders:
     return Folders(tmp_path / "c", tmp_path / "d", tmp_path / "s", tmp_path / "k",
-                   f"{HOST_CACHE_HOME}/gustaw_security_scanner-trivy")
+                   f"{HOST_CACHE_HOME}/gustav_security_scanner-trivy")
 
 
 def action(kind: FixKind, packages: tuple[str, ...] = (), targets: tuple[str, ...] = ("host",)) -> FixAction:
@@ -79,7 +79,7 @@ def inventory(fake: FakeHost) -> None:
     ]
     fake.images = [{"Id": DIGEST, "RepoTags": ["ollama/ollama:latest"], "RepoDigests": [f"ollama/ollama@{DIGEST}"]},
                    {"Id": LOCAL_ID, "RepoTags": ["app:abc123"], "RepoDigests": [],
-                    "Labels": {"gustaw.base.image": BASE}},
+                    "Labels": {"gustav.base.image": BASE}},
                    {"Id": "sha256:" + "9" * 64, "RepoTags": ["unused:1"], "RepoDigests": []}]
 
 
@@ -94,7 +94,7 @@ def test_inventory_from_containers_list_and_images_list(fake: FakeHost) -> None:
     app = targets["app:abc123"]
     assert app.method is ScanMethod.ARCHIVE and app.image_id == LOCAL_ID and app.ports == ("host network",)
     assert app.containers == ("app",)
-    assert app.base_image == BASE and ollama.base_image == ""  # the label gustaw.base.image of images.list
+    assert app.base_image == BASE and ollama.base_image == ""  # the label gustav.base.image of images.list
     assert methods(fake) == ["containers.list", "images.list"]
 
 
@@ -109,7 +109,7 @@ def test_trivy_runs_through_containers_run(fake: FakeHost, tmp_path: Path) -> No
     assert spec.network == "bridge" and spec.timeout_s == 3600 and spec.user is None
     assert spec.image.startswith("aquasec/trivy:0.76.2@sha256:")
     assert [(m.source, m.target, m.mode) for m in spec.mounts] == [
-        (f"{HOST_CACHE_HOME}/gustaw_security_scanner-trivy", "/home/trivy/.cache/trivy", "rw"),
+        (f"{HOST_CACHE_HOME}/gustav_security_scanner-trivy", "/home/trivy/.cache/trivy", "rw"),
         ("/", "/host", "ro")]
     assert list(spec.tmpfs) == ["/home/trivy", "/tmp", "/host/home", "/host/var/lib/docker"]
     assert dict(spec.env) == {"HOME": "/home/trivy"}
@@ -240,7 +240,7 @@ def test_the_project_grants_cover_each_request(fake: FakeHost, tmp_path: Path) -
 def compose(name: str) -> dict[str, object]:
     loaded = yaml.safe_load((PROJECT / name).read_text())
     assert isinstance(loaded, dict)
-    service = loaded["services"]["gustaw_security_scanner"]
+    service = loaded["services"]["gustav_security_scanner"]
     assert isinstance(service, dict)
     return {str(k): v for k, v in service.items()}
 
@@ -253,7 +253,7 @@ def test_the_compose_file_has_no_docker_socket() -> None:
     assert service["read_only"] is True and "no-new-privileges:true" in security
     assert "group_add" not in service and "docker.sock" not in text and "DOCKER" not in text
     assert any(str(t).startswith("/tmp:") for t in tmpfs)
-    assert "gustaw_security_scanner-trivy" in text and ".cache/gustaw_security_scanner\"" not in text
+    assert "gustav_security_scanner-trivy" in text and ".cache/gustav_security_scanner\"" not in text
     assert not (PROJECT / "compose.docker-socket.yaml").exists()
 
 
@@ -263,10 +263,10 @@ def test_the_image_has_no_docker_cli() -> None:
     assert [line for line in lines if line.startswith("FROM ")] == ["FROM ${BASE_IMAGE}"]
     assert [line for line in lines if line.startswith("ARG BASE_IMAGE")] == [
         line for line in lines if line.startswith("ARG BASE_IMAGE=ubuntu:")] + ["ARG BASE_IMAGE"]
-    assert "LABEL gustaw.base.image=${BASE_IMAGE}" in lines
+    assert "LABEL gustav.base.image=${BASE_IMAGE}" in lines
     assert "COPY --from" not in dockerfile and "docker-compose" not in dockerfile
 
 
 def test_folders_give_the_host_folder_of_the_trivy_cache() -> None:
-    found = Folders.from_env({"HOME": "/h", "GUSTAW_SECURITY_SCANNER_TRIVY_CACHE_DIR": "/c/gustaw_security_scanner-trivy"})
-    assert found.trivy_cache == "/c/gustaw_security_scanner-trivy" and found.cache == Path("/h/.cache/gustaw_security_scanner")
+    found = Folders.from_env({"HOME": "/h", "GUSTAV_SECURITY_SCANNER_TRIVY_CACHE_DIR": "/c/gustav_security_scanner-trivy"})
+    assert found.trivy_cache == "/c/gustav_security_scanner-trivy" and found.cache == Path("/h/.cache/gustav_security_scanner")

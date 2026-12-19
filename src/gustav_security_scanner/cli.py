@@ -1,13 +1,13 @@
 """Command line of the service.
 
-    python -m gustaw_security_scanner serve   the daily scan, the approval listener and the fix worker (default)
-    python -m gustaw_security_scanner scan [--model ID] [--dry-run]
+    python -m gustav_security_scanner serve   the daily scan, the approval listener and the fix worker (default)
+    python -m gustav_security_scanner scan [--model ID] [--dry-run]
                                        one scan run now, with the reports and the automatic fixes; then stop.
                                        --model: another model of planner.models for this run.
                                        --dry-run: this run makes dry fixes; they run no command.
                                        The approvals go to the listener of the running service.
-    python -m gustaw_security_scanner check   load the configuration and the secret; post nothing
-    python -m gustaw_security_scanner clear   delete each post of the bot in the channel; the state database stays
+    python -m gustav_security_scanner check   load the configuration and the secret; post nothing
+    python -m gustav_security_scanner clear   delete each post of the bot in the channel; the state database stays
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ import signal
 import sys
 from types import FrameType
 
-from gustaw_hostops_client import hostops_client
+from gustav_hostops_client import hostops_client
 from maya_auth import CredentialStore, CredentialStoreError, CredentialStoreFactory
 
 from .config import BROKER_PASSWORD, BROKER_USERNAME, ConfigError, Credentials, Folders, Settings, environment, load
@@ -33,14 +33,14 @@ from .registry import HttpRegistry
 from .service import Service
 from .store import Store, StoreError
 
-log = logging.getLogger("gustaw_security_scanner")
+log = logging.getLogger("gustav_security_scanner")
 
 
 def _logging(level: str, folders: Folders | None) -> None:
     handlers: list[logging.Handler] = [logging.StreamHandler(sys.stderr)]
     if folders is not None:
         folders.state.mkdir(parents=True, exist_ok=True)
-        handlers.append(logging.FileHandler(folders.state / "gustaw_security_scanner.log", encoding="utf-8"))
+        handlers.append(logging.FileHandler(folders.state / "gustav_security_scanner.log", encoding="utf-8"))
     logging.basicConfig(level=level, handlers=handlers, force=True,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -76,7 +76,7 @@ def _build(settings: Settings, folders: Folders,
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="gustaw_security_scanner")
+    parser = argparse.ArgumentParser(prog="gustav_security_scanner")
     parser.add_argument("command", nargs="?", default="serve", choices=["serve", "scan", "check", "clear"])
     parser.add_argument("--model", help="scan: the planner model of this run (agent:model), one of planner.models")
     parser.add_argument("--dry-run", action="store_true", help="scan: make dry fixes in this run; they run no command")

@@ -6,16 +6,16 @@ import logging
 from collections.abc import Callable
 from pathlib import Path
 
-import gustaw_agent_broker_client
+import gustav_agent_broker_client
 import pytest
-from gustaw_agent_broker_client import (ChatChoice, ConnectionListener, HttpBrokerClient, HttpSessionClient,
+from gustav_agent_broker_client import (ChatChoice, ConnectionListener, HttpBrokerClient, HttpSessionClient,
                                         ToolPolicy)
-from gustaw_agent_broker_client.jsontypes import JsonObject
-from gustaw_agent_broker_client.testing import PASSWORD, USERNAME, FakeBroker, make_tls_files
+from gustav_agent_broker_client.jsontypes import JsonObject
+from gustav_agent_broker_client.testing import PASSWORD, USERNAME, FakeBroker, make_tls_files
 
-from gustaw_security_scanner.broker import CLIENT_ID, BrokerAsker
-from gustaw_security_scanner.config import PlannerAgent, PlannerSettings
-from gustaw_security_scanner.planner import PlanError
+from gustav_security_scanner.broker import CLIENT_ID, BrokerAsker
+from gustav_security_scanner.config import PlannerAgent, PlannerSettings
+from gustav_security_scanner.planner import PlanError
 
 REPLY = '{"entries": []}'
 
@@ -23,7 +23,7 @@ REPLY = '{"entries": []}'
 def planner(broker: FakeBroker, timeout_seconds: int = 10) -> PlannerSettings:
     return PlannerSettings(url=broker.url, cert_file=str(broker.tls.cert), agent="claude", model="opus",
                            models=("claude:opus",), agents={"claude": PlannerAgent(tools=("WebSearch",), effort="high")},
-                           effort="high", allow_tools=("WebSearch",), workspace="gustaw_security_scanner", batch=10,
+                           effort="high", allow_tools=("WebSearch",), workspace="gustav_security_scanner", batch=10,
                            timeout_seconds=timeout_seconds)
 
 
@@ -76,7 +76,7 @@ def test_each_message_is_a_session_of_the_client_user_with_a_new_chat_and_both_a
     result, broker = run(tmp_path=tmp_path, on_command=reply)
     assert result == REPLY
     creates = [r.body for r in broker.requests if r.method == "POST" and r.path == "/agents/claude/sessions"]
-    assert creates == [{"client": CLIENT_ID, "user": CLIENT_ID, "workspace": "gustaw_security_scanner",
+    assert creates == [{"client": CLIENT_ID, "user": CLIENT_ID, "workspace": "gustav_security_scanner",
                         "model": "opus", "effort": "high", "force": True,
                         "tools": {"allow": ["WebSearch"], "deny": []}}]
     assert calls(broker) == ["delete sessions", "delete chats"]
@@ -150,7 +150,7 @@ def test_a_session_without_a_chat_gives_a_warning(
             return session
 
     # The scanner makes its broker client from the module of the client library.
-    monkeypatch.setattr(gustaw_agent_broker_client, "HttpBrokerClient", NoCreated)
+    monkeypatch.setattr(gustav_agent_broker_client, "HttpBrokerClient", NoCreated)
     caplog.set_level(logging.WARNING)
     result, broker = run(tmp_path=tmp_path, on_command=reply)
     assert result == REPLY and calls(broker) == ["delete sessions"] and len(broker.chats) == 1

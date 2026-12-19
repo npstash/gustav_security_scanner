@@ -11,8 +11,8 @@ import pytest
 from fakes import SECRET_VALUES, SECRETS, VAULT, settings
 from maya_auth import CredentialStore, SecretNotFoundError
 
-from gustaw_security_scanner import cli
-from gustaw_security_scanner.config import BROKER_USERNAME, ConfigError, Credentials, SecretRef, parse
+from gustav_security_scanner import cli
+from gustav_security_scanner.config import BROKER_USERNAME, ConfigError, Credentials, SecretRef, parse
 
 
 def raw_settings() -> dict[str, object]:

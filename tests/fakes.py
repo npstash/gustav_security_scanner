@@ -7,13 +7,13 @@ from collections.abc import Callable
 
 from maya_auth import FakeSecret
 
-from gustaw_security_scanner.config import BROKER_PASSWORD, BROKER_USERNAME, SecretRef, Settings, parse
-from gustaw_security_scanner.host import (REBOOT_LINES, ComposeServices, ContainerInfo, ContainerRun, HostAccess, ImageInfo,
+from gustav_security_scanner.config import BROKER_PASSWORD, BROKER_USERNAME, SecretRef, Settings, parse
+from gustav_security_scanner.host import (REBOOT_LINES, ComposeServices, ContainerInfo, ContainerRun, HostAccess, ImageInfo,
                                    Step, StepResult)
-from gustaw_security_scanner.mattermost import Poster
-from gustaw_security_scanner.planner import Asker, PlanError
-from gustaw_security_scanner.registry import ImageName, Registry
-from gustaw_security_scanner.runner import CommandResult
+from gustav_security_scanner.mattermost import Poster
+from gustav_security_scanner.planner import Asker, PlanError
+from gustav_security_scanner.registry import ImageName, Registry
+from gustav_security_scanner.runner import CommandResult
 
 Scan = Callable[[ContainerRun], CommandResult]
 Job = tuple[str, ...]  # an operation of a fix and its values, e.g. ("upgrade-packages", "openssl")
@@ -155,9 +155,9 @@ DIGEST = "aquasec/trivy:0.76.2@sha256:" + "a" * 64
 VAULT = "vault-example"
 SECRETS = {
     "mattermost_token": SecretRef(system="Example Mattermost 01", key="token",
-                                  env="GUSTAW_SECURITY_SCANNER_MATTERMOST_TOKEN"),
-    BROKER_USERNAME: SecretRef(system="Example Broker 01", key="username", env="GUSTAW_SECURITY_SCANNER_BROKER_USERNAME"),
-    BROKER_PASSWORD: SecretRef(system="Example Broker 01", key="password", env="GUSTAW_SECURITY_SCANNER_BROKER_PASSWORD"),
+                                  env="GUSTAV_SECURITY_SCANNER_MATTERMOST_TOKEN"),
+    BROKER_USERNAME: SecretRef(system="Example Broker 01", key="username", env="GUSTAV_SECURITY_SCANNER_BROKER_USERNAME"),
+    BROKER_PASSWORD: SecretRef(system="Example Broker 01", key="password", env="GUSTAV_SECURITY_SCANNER_BROKER_PASSWORD"),
 }
 SECRET_VALUES = {"mattermost_token": "token-1", BROKER_USERNAME: "user-1", BROKER_PASSWORD: "password-1"}
 FAKE_SECRETS = [FakeSecret(vault=VAULT, system=SECRETS[name].system, key=SECRETS[name].key, value=value)
@@ -170,14 +170,14 @@ def settings(dry: bool = True) -> Settings:
         "schedule": "22:00",
         "approvers": ["nestor"],
         "mattermost": {"base_url": "http://mattermost:8065", "channel": "home-ops:security-alerts",
-                       "callback_url": "http://gustaw_security_scanner:8080/mattermost/action"},
+                       "callback_url": "http://gustav_security_scanner:8080/mattermost/action"},
         "trivy": {"image": DIGEST, "hidden_paths": ["/home", "/var/lib/docker"]},
         "deployment": {"workspace_folder": "projects/deployment_h", "host_clone": "/home/u/repos/deployment_h",
                        "host_name": "h",
-                       "local_images": {"gustaw_agent_broker": {"project_folder": "projects/gustaw/gustaw_agent_broker",
-                                                         "deploy_folder": "gustaw_agent_broker"},
-                                        "gustaw_security_scanner": {"project_folder": "projects/gustaw/gustaw_security_scanner",
-                                                             "deploy_folder": "gustaw_security_scanner"}}},
+                       "local_images": {"gustav_agent_broker": {"project_folder": "projects/gustav/gustav_agent_broker",
+                                                         "deploy_folder": "gustav_agent_broker"},
+                                        "gustav_security_scanner": {"project_folder": "projects/gustav/gustav_security_scanner",
+                                                             "deploy_folder": "gustav_security_scanner"}}},
         "exposure": {"caddy_container": "caddy", "caddyfile": "/etc/caddy/Caddyfile"},
         "planner": {"url": "https://h:38443", "cert_file": "/c/agent_broker.crt", "model": "claude:opus",
                     "models": ["claude:opus", "claude:sonnet", "opencode:cloudflare/@cf/openai/gpt-oss-120b"],

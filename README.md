@@ -1,11 +1,11 @@
-# gustaw_security_scanner
+# gustav_security_scanner
 
 The security scanner of a Docker host. It scans the host and the image of each container with Trivy. An agent of the
 Agent Broker plans the fixes. The service reports to Mattermost, runs the low-impact fixes, and runs each other fix after an
 approval in Mattermost.
 
 The decisions are in [ADL.md](ADL.md). The files of a host are in its deployment project, e.g.
-`projects/deployment_nuc15/gustaw_security_scanner/`.
+`projects/deployment_nuc15/gustav_security_scanner/`.
 
 ## Pipeline
 
@@ -21,7 +21,7 @@ One run does these steps:
    there a newer tag? Trivy scans the new image. Only an image that fixes findings gives a fix. See "Upstream".
    For a local image with findings in its base image, the service reads the digest of the base image tag. See
    "Base image".
-5. **Candidates.** The rules in [candidates.py](src/gustaw_security_scanner/candidates.py) make the fix candidates from the
+5. **Candidates.** The rules in [candidates.py](src/gustav_security_scanner/candidates.py) make the fix candidates from the
    findings with a fixed version. Each candidate has a kind, a risk, an impact, and for a manual fix the exact steps.
    See "Risk and impact".
 6. **Plan.** An agent of the Agent Broker gets the candidates and returns declarative data: the packages of an apt fix,
@@ -87,14 +87,14 @@ A dry run makes dry fixes. Only `scan --dry-run` makes a dry run; the configurat
 - A normal fix runs its commands also during a dry run.
 - A normal run first deletes the dry fixes, their posts, and the dry runs with their summaries.
 
-`python -m gustaw_security_scanner clear` deletes each post of the bot in the channel. It does not change the state
+`python -m gustav_security_scanner clear` deletes each post of the bot in the channel. It does not change the state
 database.
 
 Risk and impact have a colour mark, because Mattermost cannot colour words. Risk: 🔴 critical, 🟠 high, 🟢 low.
 Impact: 🔴 high, 🟠 medium, 🟢 low. A time is the local time of the host, with the zone.
 
 The service runs a scan each day at `schedule`. The default `schedule: off` has no daily scan; the deployment project of
-a host sets the time. `python -m gustaw_security_scanner scan`
+a host sets the time. `python -m gustav_security_scanner scan`
 runs one scan now. `scan --dry-run` runs one dry run (see "Dry run").
 
 ## Risk and impact
@@ -118,7 +118,7 @@ runs one scan now. `scan --dry-run` runs one dry run (see "Dry run").
 
 ## Fix kinds
 
-[executor.py](src/gustaw_security_scanner/executor.py) has one command template for each kind. The action gives only
+[executor.py](src/gustav_security_scanner/executor.py) has one command template for each kind. The action gives only
 checked values: package names, or the Compose labels of the current containers of the image. The host access runs
 the commands (see "Docker and the host").
 
@@ -150,12 +150,12 @@ the commands (see "Docker and the host").
   - The fixed version of a finding is the lowest fixed version on the major.minor line of the installed version.
     If the line has none, it is the highest fixed version. The fixed version of a package is the highest of its
     findings. A final release comes before a pre-release. `packaging.version` compares the versions.
-  - The rules write the summary from the fixed versions, e.g. "Raise aiohttp to 3.14.4 in the gustaw_claude_server image".
+  - The rules write the summary from the fixed versions, e.g. "Raise aiohttp to 3.14.4 in the gustav_claude_server image".
     The plan does not change it.
   - A fix of an earlier run with another key, e.g. a fix of a mixed group, becomes Superseded.
 - The library packages of the host, i.e. not from apt, get one manual fix, key `manual:<target>:libraries:<hash>`:
   - The steps name the paths of the findings. A path inside a `.venv` folder becomes the path of the venv, e.g.
-    `/opt/gustaw_vaultkeeper/.venv`.
+    `/opt/gustav_vaultkeeper/.venv`.
   - A venv seed package (`pip`, `setuptools`, `wheel`) of a Python type in a `.venv` folder gets a new pin in
     `requirements.txt` of the project that makes the venv. Then run the script of the project that makes the venv,
     e.g. `install.sh` or `run.sh`: it upgrades the venv when `requirements.txt` changes.
@@ -217,7 +217,7 @@ vendored. It finds the package by `PkgIdentifier.UID`, else by `PkgID`, else by 
 
 A library finding of a local image is in the base image if its Trivy `Layer.DiffID` is the first entry of
 `Metadata.DiffIDs`. The `Dockerfile` of a local project gives the base image as `ARG BASE_IMAGE=<name>:<tag>`. The
-build gives the digest of the pulled tag, and the label `gustaw.base.image` records `<name>:<tag>@<digest>` (from
+build gives the digest of the pulled tag, and the label `gustav.base.image` records `<name>:<tag>@<digest>` (from
 `images.list` of hostops).
 
 For a local image with findings in its base image, the service asks the registry for the digest of `<name>:<tag>`.
@@ -237,7 +237,7 @@ An agent of the Agent Broker makes the plan. `planner.models` lists the models t
 for one run. Each batch of candidates is
 one session with a new chat: the service creates it with the model, the effort and the tools of `planner`, sends one
 command, reads the reply, and deletes the session and then its chat. The user of the session is the client ID
-`gustaw_security_scanner`. The chat is in the workspace `planner.workspace` below the folder of this user at the agent;
+`gustav_security_scanner`. The chat is in the workspace `planner.workspace` below the folder of this user at the agent;
 the service makes the folder. The message holds the instructions and the candidates as JSON.
 
 - `planner.timeout_seconds` limits the creation of the session and the wait for the reply. The cleanup runs after
@@ -245,7 +245,7 @@ the service makes the folder. The message holds the instructions and the candida
 - After a timeout, the service interrupts the command first. Then it deletes the session and the chat.
 - The service tries each step of the cleanup. A failed step is a WARNING in the log with the session ID and the chat
   ID. It is not an error of the plan.
-[planner.py](src/gustaw_security_scanner/planner.py) has the instructions.
+[planner.py](src/gustav_security_scanner/planner.py) has the instructions.
 
 The broker uses TLS. `planner.cert_file` is the certificate of the broker in the container. The client trusts only
 this certificate. The deployment project gives the file.
@@ -264,13 +264,13 @@ this certificate. The deployment project gives the file.
 - The agent does not write the summary of a library fix of a local image or of the host: the request gives it.
 - `results/<run>/plan-request-<batch>.txt` and `plan-reply-<batch>-<attempt>.txt` keep the requests and the replies,
   for an audit. A batch has one retry.
-- The client library of the Agent Broker is the release wheel `gustaw-agent-broker-client`, pinned by URL in
+- The client library of the Agent Broker is the release wheel `gustav-agent-broker-client`, pinned by URL in
   `requirements.txt`. The login of the broker comes from the credential store. See "Secrets".
 
 ## Docker and the host
 
 The service reaches Docker and the host only through the host operation service `hostops` of the host. The client
-of `hostops` is the release wheel `gustaw-hostops-client`, pinned by URL in `requirements.txt`. `docker.hostops` gives its socket, default `/run/gustaw/hostops.sock`. The image has no Docker
+of `hostops` is the release wheel `gustav-hostops-client`, pinned by URL in `requirements.txt`. `docker.hostops` gives its socket, default `/run/gustav/hostops.sock`. The image has no Docker
 CLI. The container has no Docker socket and no privileged container. `hostops` writes an audit line for each
 request.
 
@@ -285,7 +285,7 @@ request.
 
 [hostops-grants.yaml](hostops-grants.yaml) has the grants that do not depend on the host. The deployment project
 grants `containers.read_file` of the Caddyfile in `hostops-grants.override.yaml`. `prepare.sh` stops if the process
-user cannot write to `/run/gustaw/hostops.sock`.
+user cannot write to `/run/gustav/hostops.sock`.
 
 Properties of `hostops`:
 
@@ -309,9 +309,9 @@ Properties of `hostops`:
 - An image with a registry digest: Trivy reads it from the registry by its digest.
 - A local image: Trivy reads it as a tar file at `/images/<target>.tar`. The mount source `image:<id>` of
   `containers.run` gives the file. The service writes no image tar file.
-- The Trivy cache is the host folder `${HOST_CACHE_HOME}/gustaw_security_scanner-trivy`. The scanner container does
+- The Trivy cache is the host folder `${HOST_CACHE_HOME}/gustav_security_scanner-trivy`. The scanner container does
   not mount it: `containers.run` refuses a mount source that a container can write. `prepare.sh` makes it as the
-  process user. `GUSTAW_SECURITY_SCANNER_TRIVY_CACHE_DIR` of `compose.yaml` gives its host path to the service.
+  process user. `GUSTAV_SECURITY_SCANNER_TRIVY_CACHE_DIR` of `compose.yaml` gives its host path to the service.
 - Pin `trivy.image` with its digest. Before a change of the version, check the signature:
 
   ```
@@ -339,10 +339,10 @@ Properties of `hostops`:
 
 ## Configuration
 
-The configuration is `${HOST_CONFIG_HOME}/gustaw_security_scanner/config.yaml`. The deployment project of the host
+The configuration is `${HOST_CONFIG_HOME}/gustav_security_scanner/config.yaml`. The deployment project of the host
 holds it. The sections of this README name the settings.
 
-- `docker.hostops`: the socket of `hostops` in the container, default `/run/gustaw/hostops.sock`. An empty value is
+- `docker.hostops`: the socket of `hostops` in the container, default `/run/gustav/hostops.sock`. An empty value is
   an error. See "Docker and the host".
 
 ## Secrets
@@ -352,7 +352,7 @@ the preload reads each secret of `credentials.secrets`. A missing secret stops t
 
 - `credentials.vault`: the name of the vault.
 - `credentials.socket`: the socket of the credential daemon, e.g.
-  `/run/gustaw/maya-auth-vaultkeeper-daemon.sock`. Empty or absent: no credential daemon.
+  `/run/gustav/maya-auth-vaultkeeper-daemon.sock`. Empty or absent: no credential daemon.
 - `credentials.secrets`: for each secret its `system` and `key` in the vault, and optionally the environment
   variable `env`. The store asks the credential daemon, then a vault folder, then the variable `env` or the file
   of `<env>_FILE`.
@@ -368,10 +368,10 @@ the preload reads each secret of `credentials.secrets`. A missing secret stops t
   stays in the home of the user that deploys.
 - `prepare.sh` copies the grants files of the project and each `*-grants.override.yaml` beside the override file
   into the deploy folder. It replaces each `${NAME}` with its value in `.env`.
-- The host mounts `/run/gustaw` read-only at `/run/gustaw` in its `compose.override.yaml`: the sockets of `hostops`
+- The host mounts `/run/gustav` read-only at `/run/gustav` in its `compose.override.yaml`: the sockets of `hostops`
   and of the credential daemon.
-- A tag `gustaw_security_scanner-vX.Y.Z` builds the image `ghcr.io/npstash/gustaw_security_scanner:X.Y.Z` and the
-  release with the deploy bundle `gustaw_security_scanner-deploy-X.Y.Z.tar.gz` and `SHA256SUMS`. The bundle holds
+- A tag `gustav_security_scanner-vX.Y.Z` builds the image `ghcr.io/npstash/gustav_security_scanner:X.Y.Z` and the
+  release with the deploy bundle `gustav_security_scanner-deploy-X.Y.Z.tar.gz` and `SHA256SUMS`. The bundle holds
   `compose.yaml` with the image of the version, `prepare.sh` and `hostops-grants.yaml`. The tag version must equal
   the version in `pyproject.toml`.
 
@@ -379,15 +379,15 @@ the preload reads each secret of `credentials.secrets`. A missing secret stops t
 
 | Host folder | Container folder | Content |
 | --- | --- | --- |
-| tmpfs, owner `HOST_UID` | `gustaw_security_scanner:/home/gustaw_security_scanner` | `HOME` |
-| tmpfs, owner `HOST_UID` | `gustaw_security_scanner:/tmp` | Temporary files |
-| `${HOST_CONFIG_HOME}/gustaw_security_scanner` (read-only) | `.config/gustaw_security_scanner` below `HOME` | `config.yaml`, the certificate of the Agent Broker |
-| `${HOST_DATA_HOME}/gustaw_security_scanner` | `.local/share/gustaw_security_scanner` below `HOME` | `state.db`, `results/` |
-| `${HOST_STATE_HOME}/gustaw_security_scanner` | `.local/state/gustaw_security_scanner` below `HOME` | `gustaw_security_scanner.log` |
-| `/etc/localtime` (read-only) | `gustaw_security_scanner:/etc/localtime` | The time zone of `schedule` |
-| `/run/gustaw` (read-only), from `compose.override.yaml` of the host | `gustaw_security_scanner:/run/gustaw` | The sockets of the credential daemon and `hostops` |
+| tmpfs, owner `HOST_UID` | `gustav_security_scanner:/home/gustav_security_scanner` | `HOME` |
+| tmpfs, owner `HOST_UID` | `gustav_security_scanner:/tmp` | Temporary files |
+| `${HOST_CONFIG_HOME}/gustav_security_scanner` (read-only) | `.config/gustav_security_scanner` below `HOME` | `config.yaml`, the certificate of the Agent Broker |
+| `${HOST_DATA_HOME}/gustav_security_scanner` | `.local/share/gustav_security_scanner` below `HOME` | `state.db`, `results/` |
+| `${HOST_STATE_HOME}/gustav_security_scanner` | `.local/state/gustav_security_scanner` below `HOME` | `gustav_security_scanner.log` |
+| `/etc/localtime` (read-only) | `gustav_security_scanner:/etc/localtime` | The time zone of `schedule` |
+| `/run/gustav` (read-only), from `compose.override.yaml` of the host | `gustav_security_scanner:/run/gustav` | The sockets of the credential daemon and `hostops` |
 
-The Trivy container mounts `${HOST_CACHE_HOME}/gustaw_security_scanner-trivy` at `/home/trivy/.cache/trivy`.
+The Trivy container mounts `${HOST_CACHE_HOME}/gustav_security_scanner-trivy` at `/home/trivy/.cache/trivy`.
 
 At the first start of this version, the service deletes the fixes of the old kind `aio_update` from `state.db`, once.
 
@@ -397,6 +397,6 @@ At the first start of this version, the service deletes the fixes of the old kin
 | --- | --- |
 | Tests | `./run.sh test` |
 | Deploy a release | `deploy.sh` of the deployment project |
-| Check the configuration and the secret | `docker compose run --rm gustaw_security_scanner check` in the deploy folder |
-| One scan now | `docker exec -d gustaw_security_scanner python -m gustaw_security_scanner scan`; the log shows the run |
-| Log | `${HOST_STATE_HOME}/gustaw_security_scanner/gustaw_security_scanner.log` |
+| Check the configuration and the secret | `docker compose run --rm gustav_security_scanner check` in the deploy folder |
+| One scan now | `docker exec -d gustav_security_scanner python -m gustav_security_scanner scan`; the log shows the run |
+| Log | `${HOST_STATE_HOME}/gustav_security_scanner/gustav_security_scanner.log` |

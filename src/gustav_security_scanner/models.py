@@ -99,7 +99,7 @@ class Target:
     compose: tuple[ComposeRef, ...] = ()
     ports: tuple[str, ...] = ()  # the published ports, e.g. 0.0.0.0:4096, or "host network"
     exposure: str = ""  # how the containers are reachable, for the planner
-    base_image: str = ""  # the label gustaw.base.image of a local image, e.g. ubuntu:26.04@sha256:...; else empty
+    base_image: str = ""  # the label gustav.base.image of a local image, e.g. ubuntu:26.04@sha256:...; else empty
 
 
 @dataclass(frozen=True)

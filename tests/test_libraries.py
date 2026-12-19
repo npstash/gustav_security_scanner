@@ -7,21 +7,21 @@ from pathlib import Path
 
 from fakes import FakeAsker, FakeHost, FakePoster, FakeRegistry, settings
 
-from gustaw_security_scanner.candidates import build
-from gustaw_security_scanner.config import Folders, LocalImage, Settings
-from gustaw_security_scanner.executor import Executor
-from gustaw_security_scanner.host import ContainerRun, ImageInfo
-from gustaw_security_scanner.lock import HostLock
-from gustaw_security_scanner.models import ActionStatus, Candidate, ComposeRef, Finding, ScanMethod, Target, TargetKind
-from gustaw_security_scanner.pipeline import Pipeline
-from gustaw_security_scanner.planner import INSTRUCTIONS, Planner, parse_plan, request_payload
-from gustaw_security_scanner.registry import ImageName, Registry, RegistryError
-from gustaw_security_scanner.runner import CommandResult
-from gustaw_security_scanner.steps import bumps
-from gustaw_security_scanner.store import Store
-from gustaw_security_scanner.trivy import parse_report
-from gustaw_security_scanner.upstream import BaseImageCheck, BaseImageChecker
-from gustaw_security_scanner.versions import compare, fix_version, highest, release, upgrade_kind
+from gustav_security_scanner.candidates import build
+from gustav_security_scanner.config import Folders, LocalImage, Settings
+from gustav_security_scanner.executor import Executor
+from gustav_security_scanner.host import ContainerRun, ImageInfo
+from gustav_security_scanner.lock import HostLock
+from gustav_security_scanner.models import ActionStatus, Candidate, ComposeRef, Finding, ScanMethod, Target, TargetKind
+from gustav_security_scanner.pipeline import Pipeline
+from gustav_security_scanner.planner import INSTRUCTIONS, Planner, parse_plan, request_payload
+from gustav_security_scanner.registry import ImageName, Registry, RegistryError
+from gustav_security_scanner.runner import CommandResult
+from gustav_security_scanner.steps import bumps
+from gustav_security_scanner.store import Store
+from gustav_security_scanner.trivy import parse_report
+from gustav_security_scanner.upstream import BaseImageCheck, BaseImageChecker
+from gustav_security_scanner.versions import compare, fix_version, highest, release, upgrade_kind
 
 PINNED = "sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db"
 NEWER = "sha256:" + "e" * 64
@@ -36,17 +36,17 @@ def local_target(repository: str) -> Target:
                   containers=(repository,), compose=COMPOSE, base_image=BASE)
 
 
-CLAUDE = local_target("gustaw_claude_server")
-BROKER = local_target("gustaw_agent_broker")
-SCANNER = local_target("gustaw_security_scanner")
+CLAUDE = local_target("gustav_claude_server")
+BROKER = local_target("gustav_agent_broker")
+SCANNER = local_target("gustav_security_scanner")
 
 
 def conf() -> Settings:
     """The settings of the tests, with the three local images of the review."""
     base = settings()
     images = dict(base.deployment.local_images)
-    images["gustaw_claude_server"] = LocalImage("projects/gustaw/gustaw_claude_server", "gustaw_claude_server")
-    images["gustaw_agent_broker"] = replace(images["gustaw_agent_broker"], dockerfile="components/broker_service/Dockerfile")
+    images["gustav_claude_server"] = LocalImage("projects/gustav/gustav_claude_server", "gustav_claude_server")
+    images["gustav_agent_broker"] = replace(images["gustav_agent_broker"], dockerfile="components/broker_service/Dockerfile")
     return replace(base, deployment=replace(base.deployment, local_images=images))
 
 
@@ -132,19 +132,19 @@ def test_a_finding_in_the_first_layer_belongs_to_the_base_image() -> None:
 
 def test_pip_of_the_venv_seed_gets_a_pin_in_the_requirements() -> None:
     fix = by_part(SCANNER, pip(SCANNER))["libraries"]
-    assert fix.steps[0] == ("In the workspace, in `projects/gustaw/gustaw_security_scanner`: add `pip==26.2.0` to "
+    assert fix.steps[0] == ("In the workspace, in `projects/gustav/gustav_security_scanner`: add `pip==26.2.0` to "
                             "`requirements.txt`. The venv seed (`python3 -m venv`) installs these packages, not a "
                             "pin: pip upgrades itself during the build.")
     assert "raise that one" not in " ".join(fix.steps)
-    assert fix.steps[1] == "Run `./run.sh test` in `projects/gustaw/gustaw_security_scanner`."
-    assert fix.default_summary == "Raise pip to 26.2.0 in the gustaw_security_scanner image" and fix.fixed_summary
+    assert fix.steps[1] == "Run `./run.sh test` in `projects/gustav/gustav_security_scanner`."
+    assert fix.default_summary == "Raise pip to 26.2.0 in the gustav_security_scanner image" and fix.fixed_summary
     assert fix.facts == ("file of the project's build: pip", "build tool, not run by the service: pip")
 
 
 def test_aiohttp_and_pip_get_the_pin_and_the_seed_steps() -> None:
     fix = by_part(CLAUDE, [aiohttp(CLAUDE), *pip(CLAUDE)])["libraries"]
-    assert fix.default_summary == "Raise aiohttp to 3.14.4 and pip to 26.2.0 in the gustaw_claude_server image"
-    assert fix.steps[0].startswith("In the workspace, in `projects/gustaw/gustaw_claude_server`: raise the pins in "
+    assert fix.default_summary == "Raise aiohttp to 3.14.4 and pip to 26.2.0 in the gustav_claude_server image"
+    assert fix.steps[0].startswith("In the workspace, in `projects/gustav/gustav_claude_server`: raise the pins in "
                                    "`requirements.txt` or `pyproject.toml`: `aiohttp` 3.14.3 → 3.14.4.")
     assert "`pip==26.2.0`" in fix.steps[1] and "pip" not in fix.steps[0]
     assert fix.facts == ("file of the project's build: aiohttp, pip", "build tool, not run by the service: pip")
@@ -152,7 +152,7 @@ def test_aiohttp_and_pip_get_the_pin_and_the_seed_steps() -> None:
 
 def test_the_broker_steps_name_the_component_that_builds_the_image() -> None:
     fix = by_part(BROKER, pip(BROKER))["libraries"]
-    folder = "projects/gustaw/gustaw_agent_broker/components/broker_service"
+    folder = "projects/gustav/gustav_agent_broker/components/broker_service"
     assert fix.steps[0].startswith(f"In the workspace, in `{folder}`: add `pip==26.2.0` to `requirements.txt`.")
     assert fix.steps[1] == f"Run `./run.sh test` in `{folder}`."
     assert "each component" not in " ".join(fix.steps)
@@ -161,8 +161,8 @@ def test_the_broker_steps_name_the_component_that_builds_the_image() -> None:
 def test_a_go_file_of_the_base_image_with_the_same_digest() -> None:
     fix = by_part(CLAUDE, [pebble(CLAUDE)], same())["libraries-go"]
     assert fix.default_summary == ("Remove or update /usr/bin/pebble (Go stdlib v1.27.3 → 1.27.4) of the base image "
-                                   "in the gustaw_claude_server image")
-    dockerfile = "projects/gustaw/gustaw_claude_server/Dockerfile"
+                                   "in the gustav_claude_server image")
+    dockerfile = "projects/gustav/gustav_claude_server/Dockerfile"
     assert fix.steps[0] == (f"The files `/usr/bin/pebble` come from the base image: the `FROM` of `{dockerfile}`. "
                             "The fixed versions: `stdlib` v1.27.3 → 1.27.4. The module `stdlib` is the Go version "
                             "that built the binary.")
@@ -171,8 +171,8 @@ def test_a_go_file_of_the_base_image_with_the_same_digest() -> None:
     assert fix.steps[2] == (f"Option 1: if the service does not use these files, remove them in `{dockerfile}`, e.g. "
                             "`RUN rm -f /usr/bin/pebble`.")
     assert fix.steps[3] == "Option 2: deploy the image again when the publisher ships a fix of `ubuntu:26.04`."
-    assert fix.steps[4] == "Run `./run.sh test` in `projects/gustaw/gustaw_claude_server`."
-    assert fix.steps[5] == "Commit and push `projects/gustaw/gustaw_claude_server`."
+    assert fix.steps[4] == "Run `./run.sh test` in `projects/gustav/gustav_claude_server`."
+    assert fix.steps[5] == "Commit and push `projects/gustav/gustav_claude_server`."
     assert "COPY --from" not in " ".join(fix.steps)
     assert fix.facts == ("file of the base image: stdlib", "the registry has no newer digest of the base image "
                          "ubuntu:26.04")
@@ -232,7 +232,7 @@ def test_a_group_with_base_files_and_build_files_gets_both_steps() -> None:
                       locations=("usr/local/bin/hostops",))
     fix = by_part(SCANNER, [pebble(SCANNER), hostops], same())["libraries-go"]
     assert fix.default_summary == ("Raise Go golang.org/x/net to 0.38.0, and remove or update /usr/bin/pebble (Go "
-                                   "stdlib v1.27.3 → 1.27.4) of the base image, in the gustaw_security_scanner image")
+                                   "stdlib v1.27.3 → 1.27.4) of the base image, in the gustav_security_scanner image")
     assert fix.steps[0].startswith("The Go binaries `/usr/local/bin/hostops` come from the image build")
     assert "`stdlib`" not in fix.steps[0] and fix.steps[1].startswith("The files `/usr/bin/pebble` come from the base")
     assert fix.facts[0] == "file of the base image: stdlib" and fix.facts[2] == "file of the project's build: " \
@@ -243,7 +243,7 @@ def test_the_key_of_a_library_fix_stays() -> None:
     """The key depends on the group and on package=fixed of the findings, not on the layer or the base check."""
     old = by_part(CLAUDE, [replace(pebble(CLAUDE), in_base_image=False)])["libraries-go"]
     new = by_part(CLAUDE, [pebble(CLAUDE)], same())["libraries-go"]
-    assert old.key == new.key and old.key.startswith("manual:image-gustaw_claude_server-latest:libraries-go:")
+    assert old.key == new.key and old.key.startswith("manual:image-gustav_claude_server-latest:libraries-go:")
 
 
 # Plan
@@ -257,7 +257,7 @@ def test_the_plan_keeps_the_summary_of_a_library_fix_and_sends_the_facts() -> No
     reply = json.dumps({"fixes": [{"candidate": fix.key, "risk": "high", "summary": "Raise pip to ≥26.1.2",
                                    "effect": "e"}]})
     [planned] = parse_plan(reply, [fix]).fixes
-    assert planned.summary == "Raise aiohttp to 3.14.4 and pip to 26.2.0 in the gustaw_claude_server image"
+    assert planned.summary == "Raise aiohttp to 3.14.4 and pip to 26.2.0 in the gustav_claude_server image"
     assert planned.effect == "e"
     other = build([replace(CLAUDE, id="h", kind=TargetKind.HOST, name="host")],
                   [Finding("h", "CVE-9", "openssl", "ubuntu", "1", "2", "HIGH")], conf(), {})
@@ -279,9 +279,9 @@ class CountingRegistry(FakeRegistry):
 
 def test_a_run_checks_the_base_image_of_each_local_image_once(tmp_path: Path) -> None:
     access = FakeHost()
-    for name in ("gustaw_security_scanner", "gustaw_agent_broker"):
+    for name in ("gustav_security_scanner", "gustav_agent_broker"):
         access.image_info[f"sha256:{name}"] = ImageInfo(f"sha256:{name}", (f"{name}:latest",), (),
-                                                        {"gustaw.base.image": BASE})
+                                                        {"gustav.base.image": BASE})
         access.add(name, f"sha256:{name}", f"{name}:latest", name, name)
     report = json.dumps({"Metadata": {"DiffIDs": [BASE_LAYER]}, "Results": [{
         "Target": "usr/bin/pebble", "Type": "gobinary", "Vulnerabilities": [{
@@ -310,7 +310,7 @@ def test_a_run_checks_the_base_image_of_each_local_image_once(tmp_path: Path) ->
 # Host libraries
 
 HOST = Target(id="host", kind=TargetKind.HOST, name="host", method=ScanMethod.ROOTFS)
-VAULTKEEPER_PIP = "opt/gustaw_vaultkeeper/.venv/lib/python3.14/site-packages/pip-25.1.1.dist-info/METADATA"
+VAULTKEEPER_PIP = "opt/gustav_vaultkeeper/.venv/lib/python3.14/site-packages/pip-25.1.1.dist-info/METADATA"
 
 
 def host_fix(findings: list[Finding]) -> Candidate:
@@ -328,7 +328,7 @@ def host_pip() -> list[Finding]:
 def test_pip_in_a_host_venv_gets_a_pin_in_the_project_of_the_venv() -> None:
     fix = host_fix(host_pip())
     assert fix.steps == ("Add `pip==26.2.0` to the `requirements.txt` of the project that makes the venv "
-                         "`/opt/gustaw_vaultkeeper/.venv` on h. Then run the script of the project that makes the venv, e.g. `install.sh` or `run.sh`: it upgrades the venv when `requirements.txt` changes.",)
+                         "`/opt/gustav_vaultkeeper/.venv` on h. Then run the script of the project that makes the venv, e.g. `install.sh` or `run.sh`: it upgrades the venv when `requirements.txt` changes.",)
     assert fix.default_summary == "Raise pip to 26.2.0 on h" and fix.fixed_summary
     assert fix.facts == ("build tool, not run by the service: pip",)
     assert fix.key.startswith("manual:host:libraries:")
@@ -341,7 +341,7 @@ def test_another_host_library_gets_its_versions_and_its_paths() -> None:
                          locations=("usr/lib/python3/dist-packages/pip-24.0.dist-info/METADATA",))
     fix = host_fix([*host_pip(), lodash, system_pip])
     assert fix.steps[0].startswith("Add `pip==26.2.0` to the `requirements.txt` of the project that makes the venv "
-                                   "`/opt/gustaw_vaultkeeper/.venv` on h.")
+                                   "`/opt/gustav_vaultkeeper/.venv` on h.")
     assert fix.steps[1] == ("On h: update these packages with the tool that installed them (pip, npm, …): `lodash` "
                             "4.17.20 → 4.17.21, `pip` 24.0 → 25.3. The paths: "
                             "`/usr/lib/node_modules/lodash/package.json`, "
@@ -417,12 +417,12 @@ def test_vendored_packages_get_their_own_step_in_a_local_image() -> None:
                             "the image lists them, e.g. `pip/_vendor/bom.cdx.json` of pip. A pin does not change them. "
                             "Only a new release of that package fixes them. If the service does not need that "
                             "package, remove it from the image.")
-    assert fix.steps[1] == "Run `./run.sh test` in `projects/gustaw/gustaw_security_scanner`."
-    assert fix.steps[2] == "Commit and push `projects/gustaw/gustaw_security_scanner`." and len(fix.steps) == 5
+    assert fix.steps[1] == "Run `./run.sh test` in `projects/gustav/gustav_security_scanner`."
+    assert fix.steps[2] == "Commit and push `projects/gustav/gustav_security_scanner`." and len(fix.steps) == 5
     text = " ".join(fix.steps)
     assert "raise the pins" not in text and "venv seed" not in text and "setuptools==" not in text
     assert fix.default_summary == ("Copies of certifi, msgpack, setuptools and urllib3 inside another package "
-                                   "(e.g. pip) in the gustaw_security_scanner image")
+                                   "(e.g. pip) in the gustav_security_scanner image")
     assert fix.facts == ("vendored copy listed by an SBOM (e.g. in pip): certifi, msgpack, setuptools, urllib3; a "
                          "pin does not change them",)
     assert fix.risk.value == "critical"
@@ -432,12 +432,12 @@ def test_vendored_packages_with_pinned_and_seed_packages() -> None:
     fix = by_part(SCANNER, [aiohttp(SCANNER), *pip(SCANNER), *vendored(SCANNER)])["libraries"]
     assert fix.steps[0].endswith("`aiohttp` 3.14.3 → 3.14.4. A package that is not pinned comes from another "
                                  "package: raise that one.")
-    assert fix.steps[1].startswith("In the workspace, in `projects/gustaw/gustaw_security_scanner`: add "
+    assert fix.steps[1].startswith("In the workspace, in `projects/gustav/gustav_security_scanner`: add "
                                    "`pip==26.2.0` to `requirements.txt`.")
     assert fix.steps[2].startswith("The packages `certifi` 2026.6.17 → 2026.10.18,")
     assert fix.steps[3].startswith("Run `./run.sh test` in ")
     assert fix.default_summary == ("Raise aiohttp to 3.14.4 and pip to 26.2.0, and copies of certifi, msgpack, "
-                                   "setuptools and urllib3 inside another package (e.g. pip), in the gustaw_security_scanner "
+                                   "setuptools and urllib3 inside another package (e.g. pip), in the gustav_security_scanner "
                                    "image")
     assert fix.facts == ("file of the project's build: aiohttp, pip",
                          "vendored copy listed by an SBOM (e.g. in pip): certifi, msgpack, setuptools, urllib3; a "
@@ -453,7 +453,7 @@ def test_a_vendored_package_in_the_base_layer_is_not_a_file_of_the_base_image() 
 def test_the_key_of_a_vendored_fix_stays() -> None:
     plain = by_part(SCANNER, [replace(f, vendored=False) for f in vendored(SCANNER)])["libraries"]
     fix = by_part(SCANNER, vendored(SCANNER))["libraries"]
-    assert plain.key == fix.key and fix.key.startswith("manual:image-gustaw_security_scanner-latest:libraries:")
+    assert plain.key == fix.key and fix.key.startswith("manual:image-gustav_security_scanner-latest:libraries:")
 
 
 def test_vendored_packages_of_the_host_get_their_own_step() -> None:

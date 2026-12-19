@@ -11,14 +11,14 @@ import pytest
 import yaml
 from fakes import FakeHost, FakePoster, settings
 
-from gustaw_security_scanner.approvals import Approvals
-from gustaw_security_scanner.config import ConfigError, parse
-from gustaw_security_scanner.executor import Executor, FixError
-from gustaw_security_scanner.fixposts import FixPosts
-from gustaw_security_scanner.mattermost import ApiPoster
-from gustaw_security_scanner.models import ActionStatus, FixAction, FixKind, Impact, Risk
-from gustaw_security_scanner.service import next_run
-from gustaw_security_scanner.store import Store
+from gustav_security_scanner.approvals import Approvals
+from gustav_security_scanner.config import ConfigError, parse
+from gustav_security_scanner.executor import Executor, FixError
+from gustav_security_scanner.fixposts import FixPosts
+from gustav_security_scanner.mattermost import ApiPoster
+from gustav_security_scanner.models import ActionStatus, FixAction, FixKind, Impact, Risk
+from gustav_security_scanner.service import next_run
+from gustav_security_scanner.store import Store
 
 
 def action(kind: FixKind = FixKind.APT_UPGRADE, packages: tuple[str, ...] = ("openssl",),
@@ -194,7 +194,7 @@ listen: {host: 0.0.0.0, port: 8080}
 mattermost:
   base_url: http://mattermost:8065
   channel: my-team:security-alerts
-  callback_url: http://gustaw_security_scanner:8080/mattermost/action
+  callback_url: http://gustav_security_scanner:8080/mattermost/action
   token_secret: mattermost_token
   mention_on_critical: all
 trivy:
@@ -203,17 +203,17 @@ trivy:
   hidden_paths: [/home, /root, /mnt, /media, /var/lib/docker, /proc, /sys, /run]
 planner:
   url: https://h:38443
-  cert_file: /home/gustaw_security_scanner/.config/gustaw_security_scanner/agent_broker.crt
+  cert_file: /home/gustav_security_scanner/.config/gustav_security_scanner/agent_broker.crt
   agents:
     claude: {tools: [WebSearch, WebFetch], effort: medium}
     opencode: {tools: [webfetch, websearch]}
   models: [claude:<model>, claude:other]
   model: claude:<model>
-  workspace: gustaw_security_scanner
+  workspace: gustav_security_scanner
   batch: 5
   timeout_seconds: 1800
 docker:
-  hostops: /run/gustaw/hostops.sock
+  hostops: /run/gustav/hostops.sock
   aio_mastercontainer: nextcloud-aio-mastercontainer
   aio_image_prefix: ghcr.io/nextcloud-releases/
 deployment:
@@ -228,9 +228,9 @@ credentials:
   vault: vault-example
   socket: /run/example/maya-auth-vaultkeeper-daemon.sock
   secrets:
-    mattermost_token: {system: Example Mattermost 01, key: token, env: GUSTAW_SECURITY_SCANNER_MATTERMOST_TOKEN}
-    broker_username: {system: Example Broker 01, key: username, env: GUSTAW_SECURITY_SCANNER_BROKER_USERNAME}
-    broker_password: {system: Example Broker 01, key: password, env: GUSTAW_SECURITY_SCANNER_BROKER_PASSWORD}
+    mattermost_token: {system: Example Mattermost 01, key: token, env: GUSTAV_SECURITY_SCANNER_MATTERMOST_TOKEN}
+    broker_username: {system: Example Broker 01, key: username, env: GUSTAV_SECURITY_SCANNER_BROKER_USERNAME}
+    broker_password: {system: Example Broker 01, key: password, env: GUSTAV_SECURITY_SCANNER_BROKER_PASSWORD}
 """
 
 
@@ -282,10 +282,10 @@ def test_the_hostops_socket_has_a_default_and_is_required() -> None:
     raw = yaml.safe_load(CONFIG)
     raw["trivy"]["image"] = "aquasec/trivy:0.76.2@sha256:" + "b" * 64
     raw["deployment"]["host_clone"] = "/home/u/repos/deployment_h"
-    assert parse(raw).docker.hostops == "/run/gustaw/hostops.sock"
+    assert parse(raw).docker.hostops == "/run/gustav/hostops.sock"
     assert "self_image" not in raw["docker"]
     del raw["docker"]["hostops"]
-    assert parse(raw).docker.hostops == "/run/gustaw/hostops.sock"
+    assert parse(raw).docker.hostops == "/run/gustav/hostops.sock"
     for bad in ("", "hostops.sock"):
         raw["docker"]["hostops"] = bad
         with pytest.raises(ConfigError, match="docker.hostops"):

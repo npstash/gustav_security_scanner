@@ -1,5 +1,10 @@
 # Releases
 
+## 0.0.4 — 2026-12-19 — 53a58a9c3dd0
+
+### Functional changes
+- The project has the new name gustav. The image is `ghcr.io/npstash/gustav_security_scanner`, and the service, its environment variables and its folders use the name `gustav_security_scanner`.
+
 ## 0.0.3 — 2026-12-14 — 34d870f4ac42
 
 ### Functional changes

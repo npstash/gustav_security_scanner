@@ -214,7 +214,7 @@ def build_file_steps(findings: list[Finding], local: LocalImage) -> tuple[str, .
 def base_image_steps(findings: list[Finding], local: LocalImage, base: BaseImageCheck | None) -> tuple[str, ...]:
     """The library files of the base image: remove them, or raise the base image.
 
-    ``base`` is the registry check of the label gustaw.base.image; None without the label.
+    ``base`` is the registry check of the label gustav.base.image; None without the label.
     """
     dockerfile = _dockerfile(local)
     paths = _paths(findings)[:MAX_PACKAGES]

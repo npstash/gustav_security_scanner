@@ -10,14 +10,14 @@ import contextlib
 import logging
 import uuid
 
-import gustaw_agent_broker_client as abc_
+import gustav_agent_broker_client as abc_
 
 from .config import PlannerSettings
 from .planner import Asker, PlanError
 
 log = logging.getLogger(__name__)
 
-CLIENT_ID = "gustaw_security_scanner"
+CLIENT_ID = "gustav_security_scanner"
 USER = CLIENT_ID      # the user of each session at the Agent Broker
 
 

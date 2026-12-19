@@ -1,18 +1,18 @@
 # Docker Compose of the security scanner. Portable: this file holds no host value.
-# prepare.sh copies this file into the deploy folder ${HOME}/containers/gustaw_security_scanner/ and writes .env beside it.
-# The release gustaw_security_scanner-vX.Y.Z replaces <version> with its version. The process runs as HOST_UID:HOST_GID
+# prepare.sh copies this file into the deploy folder ${HOME}/containers/gustav_security_scanner/ and writes .env beside it.
+# The release gustav_security_scanner-vX.Y.Z replaces <version> with its version. The process runs as HOST_UID:HOST_GID
 # of .env: the service user of the host (SERVICE_USER of config/service.env beside the override file), else the user
 # of prepare.sh.
 # The rootfs is read-only. HOME and /tmp are tmpfs; the folders below HOME are host folders.
 # Docker and the host: only the host operation service hostops. The container has no Docker socket.
-# The host mounts /run/gustaw read-only with compose.override.yaml: the sockets of hostops and of the credential daemon.
+# The host mounts /run/gustav read-only with compose.override.yaml: the sockets of hostops and of the credential daemon.
 # A host also adds the network of Mattermost with compose.override.yaml.
-name: gustaw_security_scanner
+name: gustav_security_scanner
 
 services:
-  gustaw_security_scanner:
-    image: ghcr.io/npstash/gustaw_security_scanner:<version>
-    container_name: gustaw_security_scanner
+  gustav_security_scanner:
+    image: ghcr.io/npstash/gustav_security_scanner:<version>
+    container_name: gustav_security_scanner
     restart: unless-stopped
     init: true
     stop_grace_period: 20s
@@ -21,29 +21,29 @@ services:
     security_opt:
       - no-new-privileges:true
     environment:
-      HOME: /home/gustaw_security_scanner
+      HOME: /home/gustav_security_scanner
       # The host folder of the Trivy cache. The Trivy container mounts it; this container does not.
-      GUSTAW_SECURITY_SCANNER_TRIVY_CACHE_DIR: ${HOST_CACHE_HOME:?run prepare.sh}/gustaw_security_scanner-trivy
+      GUSTAV_SECURITY_SCANNER_TRIVY_CACHE_DIR: ${HOST_CACHE_HOME:?run prepare.sh}/gustav_security_scanner-trivy
     tmpfs:
-      - /home/gustaw_security_scanner:uid=${HOST_UID},gid=${HOST_GID},mode=0700
+      - /home/gustav_security_scanner:uid=${HOST_UID},gid=${HOST_GID},mode=0700
       - /tmp:uid=${HOST_UID},gid=${HOST_GID},mode=0700
     volumes:
       # The configuration: config.yaml and the certificate of the Agent Broker.
       - type: bind
-        source: ${HOST_CONFIG_HOME:?run prepare.sh}/gustaw_security_scanner
-        target: /home/gustaw_security_scanner/.config/gustaw_security_scanner
+        source: ${HOST_CONFIG_HOME:?run prepare.sh}/gustav_security_scanner
+        target: /home/gustav_security_scanner/.config/gustav_security_scanner
         read_only: true
         bind:
           create_host_path: false
       # The state database and the Trivy reports of each run.
       - type: bind
-        source: ${HOST_DATA_HOME:?run prepare.sh}/gustaw_security_scanner
-        target: /home/gustaw_security_scanner/.local/share/gustaw_security_scanner
+        source: ${HOST_DATA_HOME:?run prepare.sh}/gustav_security_scanner
+        target: /home/gustav_security_scanner/.local/share/gustav_security_scanner
         bind:
           create_host_path: false
       - type: bind
-        source: ${HOST_STATE_HOME:?run prepare.sh}/gustaw_security_scanner
-        target: /home/gustaw_security_scanner/.local/state/gustaw_security_scanner
+        source: ${HOST_STATE_HOME:?run prepare.sh}/gustav_security_scanner
+        target: /home/gustav_security_scanner/.local/state/gustav_security_scanner
         bind:
           create_host_path: false
       # The daily scan runs at the local time of the host.

@@ -6,11 +6,11 @@ from dataclasses import replace
 
 from fakes import FakeAsker, settings
 
-from gustaw_security_scanner.candidates import build
-from gustaw_security_scanner.models import (Candidate, ComposeRef, Finding, FixKind, Impact, Risk, ScanMethod, Target, TargetKind)
-from gustaw_security_scanner.planner import PlanError, Planner, clean_text, parse_plan
-from gustaw_security_scanner.registry import parse_reference
-from gustaw_security_scanner.upstream import ImageUpdate
+from gustav_security_scanner.candidates import build
+from gustav_security_scanner.models import (Candidate, ComposeRef, Finding, FixKind, Impact, Risk, ScanMethod, Target, TargetKind)
+from gustav_security_scanner.planner import PlanError, Planner, clean_text, parse_plan
+from gustav_security_scanner.registry import parse_reference
+from gustav_security_scanner.upstream import ImageUpdate
 
 HOST = Target(id="host", kind=TargetKind.HOST, name="host", method=ScanMethod.ROOTFS)
 COMPOSE = (ComposeRef("ollama", "ollama", "/home/u/containers/ollama", ("/home/u/containers/ollama/compose.yaml",)),)
@@ -34,7 +34,7 @@ def test_candidates_follow_the_impact_rules() -> None:
     caddy_compose = (ComposeRef("caddy", "caddy", "/home/u/containers/caddy", ("/home/u/containers/caddy/compose.yaml",)),)
     targets = [HOST, image("ollama", "ollama/ollama"), image("mm", "mattermost/x:11.7.15"),
                image("caddy", "caddy:2.11.9-alpine", compose=caddy_compose), image("ddns", "ghcr.io/n/ddns:3.3.0"),
-               image("broker", "gustaw_agent_broker:latest", digest=""), image("scanner", "gustaw_security_scanner:latest", digest=""),
+               image("broker", "gustav_agent_broker:latest", digest=""), image("scanner", "gustav_security_scanner:latest", digest=""),
                image("aio1", "ghcr.io/nextcloud-releases/aio-apache:latest"),
                image("aio2", "ghcr.io/nextcloud-releases/aio-redis:latest")]
     findings = [f("host", "openssl", "HIGH"), f("host", "linux-image-6.8.0-1-generic", "CRITICAL"),
@@ -80,10 +80,10 @@ def test_candidates_follow_the_impact_rules() -> None:
     rebuild = [c for c in cands if c.key.startswith("manual:broker:rebuild:")][0]
     assert rebuild.impact is Impact.HIGH and rebuild.default_summary.startswith("Build ")
     assert rebuild.steps[0].startswith("Deploy the image again: its build pulls the base image")
-    assert "`projects/gustaw/gustaw_agent_broker/Dockerfile` names the base image by tag" in rebuild.steps[0]
+    assert "`projects/gustav/gustav_agent_broker/Dockerfile` names the base image by tag" in rebuild.steps[0]
     assert "deploy.sh" in rebuild.steps[1] and "APT_SNAPSHOT" not in " ".join(rebuild.steps)
     libraries = by_target[("broker", FixKind.MANUAL)]
-    assert "`cryptography` 1 → 2" in " ".join(libraries.steps) and "projects/gustaw/gustaw_agent_broker" in " ".join(
+    assert "`cryptography` 1 → 2" in " ".join(libraries.steps) and "projects/gustav/gustav_agent_broker" in " ".join(
         libraries.steps)
     assert any(c.key.startswith("manual:scanner:rebuild:") for c in cands)
     aio = by_target[("aio1", FixKind.MANUAL)]                  # the Nextcloud AIO update is manual
@@ -139,8 +139,8 @@ def test_clean_text_makes_one_line() -> None:
 
 
 def test_a_local_image_with_a_moving_tag_is_never_pulled() -> None:
-    local = Target(id="claude", kind=TargetKind.IMAGE, name="gustaw_claude_server:latest", method=ScanMethod.ARCHIVE,
-                   image_ref="gustaw_claude_server:latest", image_id="sha256:c", digest_ref="", containers=("c",),
+    local = Target(id="claude", kind=TargetKind.IMAGE, name="gustav_claude_server:latest", method=ScanMethod.ARCHIVE,
+                   image_ref="gustav_claude_server:latest", image_id="sha256:c", digest_ref="", containers=("c",),
                    compose=COMPOSE)
     [candidate] = build([local], [f("claude", "y", "HIGH")], settings(), {})
     assert candidate.kind is FixKind.MANUAL
@@ -174,10 +174,10 @@ def test_nextcloud_aio_without_a_newer_image_waits() -> None:
 
 # -- the library fixes of a local image, by Trivy type ------------------------------------------
 
-BROKER = Target(id="broker", kind=TargetKind.IMAGE, name="gustaw_agent_broker:latest", method=ScanMethod.ARCHIVE,
-                image_ref="gustaw_agent_broker:latest", image_id="sha256:b", containers=("broker",), compose=COMPOSE)
-SCANNER = Target(id="scanner", kind=TargetKind.IMAGE, name="gustaw_security_scanner:latest", method=ScanMethod.ARCHIVE,
-                 image_ref="gustaw_security_scanner:latest", image_id="sha256:s", containers=("scanner",), compose=COMPOSE)
+BROKER = Target(id="broker", kind=TargetKind.IMAGE, name="gustav_agent_broker:latest", method=ScanMethod.ARCHIVE,
+                image_ref="gustav_agent_broker:latest", image_id="sha256:b", containers=("broker",), compose=COMPOSE)
+SCANNER = Target(id="scanner", kind=TargetKind.IMAGE, name="gustav_security_scanner:latest", method=ScanMethod.ARCHIVE,
+                 image_ref="gustav_security_scanner:latest", image_id="sha256:s", containers=("scanner",), compose=COMPOSE)
 
 
 def lib(target: str, package: str, package_type: str, *locations: str, fixed: str = "2") -> Finding:
@@ -197,28 +197,28 @@ def test_a_python_only_image_gets_the_pin_steps() -> None:
     assert set(fixes) == {"libraries"}
     fix = fixes["libraries"]
     assert fix.key.startswith("manual:scanner:libraries:") and fix.fixed_summary
-    assert fix.default_summary == "Raise requests to 2 and urllib3 to 2.5.0 in the gustaw_security_scanner image"
+    assert fix.default_summary == "Raise requests to 2 and urllib3 to 2.5.0 in the gustav_security_scanner image"
     assert fix.facts == ("file of the project's build: requests, urllib3",)
-    assert fix.steps[0] == ("In the workspace, in `projects/gustaw/gustaw_security_scanner`: raise the pins in "
+    assert fix.steps[0] == ("In the workspace, in `projects/gustav/gustav_security_scanner`: raise the pins in "
                             "`requirements.txt` or `pyproject.toml`: `requests` 1 → 2, `urllib3` 1 → 2.5.0. A package "
                             "that is not pinned comes from another package: raise that one.")
-    assert fix.steps[1] == "Run `./run.sh test` in `projects/gustaw/gustaw_security_scanner`."
+    assert fix.steps[1] == "Run `./run.sh test` in `projects/gustav/gustav_security_scanner`."
     assert "component" not in " ".join(fix.steps)
-    assert fix.steps[2] == "Commit and push `projects/gustaw/gustaw_security_scanner`."
-    assert "/home/u/repos/deployment_h/gustaw_security_scanner/deploy.sh" in fix.steps[3]
+    assert fix.steps[2] == "Commit and push `projects/gustav/gustav_security_scanner`."
+    assert "/home/u/repos/deployment_h/gustav_security_scanner/deploy.sh" in fix.steps[3]
 
 
 def test_the_python_steps_name_the_component_that_builds_the_image() -> None:
     conf = settings()
-    local = replace(conf.deployment.local_images["gustaw_agent_broker"], dockerfile="components/broker_service/Dockerfile")
-    conf = replace(conf, deployment=replace(conf.deployment, local_images={"gustaw_agent_broker": local}))
+    local = replace(conf.deployment.local_images["gustav_agent_broker"], dockerfile="components/broker_service/Dockerfile")
+    conf = replace(conf, deployment=replace(conf.deployment, local_images={"gustav_agent_broker": local}))
     [fix] = build([BROKER], [lib("broker", "cryptography", "python-pkg")], conf, {})
-    assert fix.steps[0].startswith("In the workspace, in `projects/gustaw/gustaw_agent_broker/components/"
+    assert fix.steps[0].startswith("In the workspace, in `projects/gustav/gustav_agent_broker/components/"
                                    "broker_service`: raise the pins in `requirements.txt` or `pyproject.toml`: "
                                    "`cryptography` 1 → 2.")
-    assert fix.steps[1] == "Run `./run.sh test` in `projects/gustaw/gustaw_agent_broker/components/broker_service`."
+    assert fix.steps[1] == "Run `./run.sh test` in `projects/gustav/gustav_agent_broker/components/broker_service`."
     assert "each component" not in " ".join(fix.steps)
-    assert fix.steps[2] == "Commit and push `projects/gustaw/gustaw_agent_broker`."
+    assert fix.steps[2] == "Commit and push `projects/gustav/gustav_agent_broker`."
     [plain] = build([BROKER], [lib("broker", "cryptography", "python-pkg")], settings(), {})
     assert "component" not in " ".join(plain.steps)
 
@@ -231,15 +231,15 @@ def test_a_go_only_image_gets_the_steps_of_the_image_build() -> None:
     fix = fixes["libraries-go"]
     assert fix.key.startswith("manual:scanner:libraries-go:")
     assert fix.default_summary == ("Raise Go golang.org/x/net to 0.38.0 and Go stdlib to 1.24.4 in the "
-                                   "gustaw_security_scanner image")
+                                   "gustav_security_scanner image")
     first = fix.steps[0]
     assert first.startswith("The Go binaries `/usr/bin/tool`, `/usr/local/bin/hostops` come from the image build, "
                             "e.g. a `COPY --from` of another image or a download.")
-    assert "in `projects/gustaw/gustaw_security_scanner/Dockerfile`: raise their source" in first
+    assert "in `projects/gustav/gustav_security_scanner/Dockerfile`: raise their source" in first
     assert "`golang.org/x/net` 1 → 0.38.0, `stdlib` 1 → 1.24.4" in first and "Go version" in first
     assert "requirements.txt" not in " ".join(fix.steps) and "base image" not in " ".join(fix.steps)
-    assert fix.steps[1] == "Run `./run.sh test` in `projects/gustaw/gustaw_security_scanner`."
-    assert fix.steps[2] == "Commit and push `projects/gustaw/gustaw_security_scanner`."
+    assert fix.steps[1] == "Run `./run.sh test` in `projects/gustav/gustav_security_scanner`."
+    assert fix.steps[2] == "Commit and push `projects/gustav/gustav_security_scanner`."
     assert "deploy.sh" in fix.steps[3] and fix.steps[4].startswith("Check: ")
 
 
@@ -268,9 +268,9 @@ def test_an_unknown_type_gets_the_generic_step() -> None:
     assert set(fixes) == {"libraries-jar", "libraries-unknown"}
     jar = fixes["libraries-jar"]
     assert jar.steps[0] == ("The files `/opt/app/lib/log4j-core.jar` come from the image build. In the workspace, "
-                            "raise their source in `projects/gustaw/gustaw_security_scanner/Dockerfile`. The fixed "
+                            "raise their source in `projects/gustav/gustav_security_scanner/Dockerfile`. The fixed "
                             "versions: `log4j-core` 1 → 2.25.3.")
-    assert jar.default_summary == "Raise log4j-core to 2.25.3 in the gustaw_security_scanner image"
+    assert jar.default_summary == "Raise log4j-core to 2.25.3 in the gustav_security_scanner image"
     unknown = fixes["libraries-unknown"]
     assert "(the Trivy report gives the paths)" in unknown.steps[0] and "`thing` 1 → 5" in unknown.steps[0]
     assert unknown.steps[1].startswith("Run `./run.sh test` in ") and unknown.steps[2].startswith("Commit and push ")

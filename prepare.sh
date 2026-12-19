@@ -10,18 +10,18 @@
 # Grants files: hostops-grants.yaml and maya-auth-vaultkeeper-daemon-grants.yaml of the project, and each
 # .override.yaml of the folder of FILE. The script replaces each ${NAME} with its value in .env and writes them into the deploy folder, mode 644.
 # Docker and the host: the scanner uses only the host operation service hostops. The container gets no Docker socket.
-# The script stops if the process user cannot write to the socket of hostops. FILE must mount /run/gustaw.
+# The script stops if the process user cannot write to the socket of hostops. FILE must mount /run/gustav.
 # The script changes no host folder or file that exists. It replaces the files of the deploy folder.
 set -euo pipefail
 
-SERVICE="gustaw_security_scanner"
-APP_FOLDER="gustaw_security_scanner"
+SERVICE="gustav_security_scanner"
+APP_FOLDER="gustav_security_scanner"
 # The host folder of the Trivy cache, below HOST_CACHE_HOME. The scanner container does not mount it.
-TRIVY_CACHE_FOLDER="gustaw_security_scanner-trivy"
+TRIVY_CACHE_FOLDER="gustav_security_scanner-trivy"
 # The daemons of the host that read a grants file of the deploy folder.
 DAEMONS="hostops maya-auth-vaultkeeper-daemon"
-# The socket of hostops on the host. compose.override.yaml mounts /run/gustaw at the same path.
-HOSTOPS_SOCKET="/run/gustaw/hostops.sock"
+# The socket of hostops on the host. compose.override.yaml mounts /run/gustav at the same path.
+HOSTOPS_SOCKET="/run/gustav/hostops.sock"
 PROJECT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 fail() { echo "prepare: $*" >&2; exit 1; }

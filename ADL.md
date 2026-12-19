@@ -1,4 +1,4 @@
-# ADL — gustaw_security_scanner
+# ADL — gustav_security_scanner
 
 - 20261122-01 Nestor 770a0870b1c2 Trivy scans the host and the image of each container; Vuls is not used
 - 20261122-02 Nestor 770a0870b1c2 Trivy reads the whole host file system read-only, also the language packages
@@ -28,7 +28,7 @@
 - 20261122-26 Nestor 770a0870b1c2 Only the Mattermost user nestor approves fixes
 - 20261122-27 Nestor 770a0870b1c2 The service has its own vault, vault-security_scanner; it does not mount vault-main
 - 20261122-28 Nestor 770a0870b1c2 A run deletes the Trivy reports of the earlier runs
-- 20261122-29 Nestor 770a0870b1c2 The project is the repository npstash/gustaw_security_scanner, a submodule of the workspace
+- 20261122-29 Nestor 770a0870b1c2 The project is the repository npstash/gustav_security_scanner, a submodule of the workspace
 - 20261122-30 Nestor 23d6214d24a3 The summary counts the fixes for each way to apply them and each risk; it gives no number of findings
 - 20261122-31 Nestor 23d6214d24a3 Each fix shows only its risk and its impact, not the number of CVEs
 - 20261122-32 Nestor 23d6214d24a3 The agent cannot remove a fix: a skip becomes a remark
@@ -98,7 +98,7 @@
 - 20261128-03 Nestor 082f56729dae With docker.hostops, the service reaches Docker and the host only through hostops: the inventory with list-containers and list-images, Trivy with run-container, the exposure with read-container-file, and the fixes with upgrade-packages, autoremove-packages and update-compose-services; there is no Docker socket, no nsenter and no privileged container; the Docker CLI stays for a host without hostops
 - 20261128-04 Nestor 082f56729dae With hostops, Trivy reads a local image from the run-container mount source image:<id>; the scanner writes no image tar file
 - 20261128-05 Nestor 082f56729dae With hostops, the host scan mounts / read-only through run-container and hides each path of trivy.hidden_paths with a tmpfs entry of the request
-- 20261128-06 Nestor 082f56729dae The Trivy cache is the host folder ${HOST_CACHE_HOME}/gustaw/security_scanner-trivy; the scanner container does not mount it, and prepare.sh makes it as the process user
+- 20261128-06 Nestor 082f56729dae The Trivy cache is the host folder ${HOST_CACHE_HOME}/gustav/security_scanner-trivy; the scanner container does not mount it, and prepare.sh makes it as the process user
 - 20261128-07 Nestor 082f56729dae Trivy runs as the UID and the GID of the scanner, in the network bridge, with the earlier Trivy arguments
 - 20261128-08 Nestor 082f56729dae pull_recreate runs update-compose-services with the project and the services from the Compose labels of the targets
 - 20261128-09 Nestor 082f56729dae apt_upgrade runs upgrade-packages, which runs apt-get update itself; reboot_required of its result gives the reboot message
@@ -122,8 +122,8 @@
 - 20261128-27 Nestor 6b18f9f1643e The image build installs ca-certificates from the live archive first and stops when the apt snapshot cannot be read
 - 20261129-01 Nestor 7471b08a630d The scanner uses only hostops; no Docker CLI and no Docker socket
 - 20261129-02 Nestor 7471b08a630d The library findings of a local image get one manual fix for each group of their Trivy type: Python packages get the pin steps, Go binaries get the steps for their source in the Dockerfile with their files and fixed module versions, and each other type gets a generic step for its source in the Dockerfile with its files and fixed versions
-- 20261129-03 Opus-5.5 7471b08a630d docker.hostops has the default /run/gustaw/hostops.sock; an empty value or a relative path is a configuration error
-- 20261129-04 Opus-5.5 7471b08a630d prepare.sh always deploys the hostops grants of the project and stops if the process user cannot write to /run/gustaw/hostops.sock
+- 20261129-03 Opus-5.5 7471b08a630d docker.hostops has the default /run/gustav/hostops.sock; an empty value or a relative path is a configuration error
+- 20261129-04 Opus-5.5 7471b08a630d prepare.sh always deploys the hostops grants of the project and stops if the process user cannot write to /run/gustav/hostops.sock
 - 20261129-05 Opus-5.5 7471b08a630d HostAccess stays an interface with the implementation HostopsHost and an in-memory fake for the unit tests
 - 20261129-06 Opus-5.5 7471b08a630d The Python steps of a local image say "of each component" only if deployment.local_images.<image>.dockerfile is below components/
 - 20261129-07 Opus-5.5 7471b08a630d The key of the Python library fix stays manual:<target>:libraries:<hash>; the key of each other library group is manual:<target>:libraries-<group>:<hash>, with the group go for gobinary and the Trivy type for each other type
@@ -135,7 +135,7 @@
 - 20261129-13 Nestor d8fdafa186c3 The rules write the summary of a library fix of a local image from the fixed versions; the plan keeps the risk, the impact, the effect and the remark of the agent and ignores its summary
 - 20261129-14 Nestor d8fdafa186c3 The steps of a local image name the folder of deployment.local_images.<image>.dockerfile as the folder that builds the image, not each component
 - 20261129-15 Nestor d8fdafa186c3 Each library fix covers one image; the same finding in several images is not grouped into one fix
-- 20261129-16 Nestor d8fdafa186c3 The Dockerfile of a local project pins the base image in ARG BASE_IMAGE and records it in the label gustaw.base.image; the scanner compares the pinned digest with the registry digest of the tag, once for each base reference in a run; a missing label or a registry error gives the steps without the registry result
+- 20261129-16 Nestor d8fdafa186c3 The Dockerfile of a local project pins the base image in ARG BASE_IMAGE and records it in the label gustav.base.image; the scanner compares the pinned digest with the registry digest of the tag, once for each base reference in a run; a missing label or a registry error gives the steps without the registry result
 - 20261129-17 Opus-5.5 d8fdafa186c3 Each library fix of a local image ends with ./run.sh test in the folder that builds the image, also the fix of a generic type
 - 20261129-18 Opus-5.5 d8fdafa186c3 A library file of the base image stays in the fix of the group of its Trivy type, so the key of the fix stays manual:<target>:libraries[-<group>]:<hash>
 - 20261129-19 Nestor d8fdafa186c3 A final release comes before a pre-release in the choice of the fixed version; a pre-release is the fixed version only if no final release fixes the finding
@@ -144,14 +144,14 @@
 - 20261129-22 Nestor a7c2907f0ea8 The upgrade step of an image states the kind of the upgrade: major if the first number of the tag changes, minor if the second changes, else patch; a tag without numbers gets no kind
 - 20261129-23 Nestor 479546ae6f67 An entry of the planner with an invalid risk or impact stays; the invalid field gets the value of the rules
 - 20261129-24 Nestor 6074273c39a4 A package that an SBOM in the target lists (Trivy AnalyzedBy sbom) is a vendored copy inside another package; it gets its own step that names the copies and the removal of the owner package, it is not a venv seed package and not a file of the base image, the summary names the copies, and the planner gets the fact that a pin does not change them
-- 20261129-25 Nestor 55a24540328a Each name of the project is gustaw_security_scanner: the Python package, the image, the container, the Compose project and service, the deploy folder, the code folder /opt/gustaw_security_scanner, HOME /home/gustaw_security_scanner and the app folder gustaw_security_scanner of each XDG folder
-- 20261129-26 Nestor 55a24540328a Each environment variable of the service starts with GUSTAW_SECURITY_SCANNER_; the client ID of the service at the Agent Broker is gustaw_security_scanner
-- 20261129-27 Nestor 55a24540328a update.sh removes no image by default; with --purge it removes each image gustaw_security_scanner:<commit> of an earlier build, keeps latest and the current commit, and keeps an image that a container uses, with a warning
+- 20261129-25 Nestor 55a24540328a Each name of the project is gustav_security_scanner: the Python package, the image, the container, the Compose project and service, the deploy folder, the code folder /opt/gustav_security_scanner, HOME /home/gustav_security_scanner and the app folder gustav_security_scanner of each XDG folder
+- 20261129-26 Nestor 55a24540328a Each environment variable of the service starts with GUSTAV_SECURITY_SCANNER_; the client ID of the service at the Agent Broker is gustav_security_scanner
+- 20261129-27 Nestor 55a24540328a update.sh removes no image by default; with --purge it removes each image gustav_security_scanner:<commit> of an earlier build, keeps latest and the current commit, and keeps an image that a container uses, with a warning
 - 20261205-01 Nestor 83829848a151 A local image names its base image by tag and upgrades its OS packages at each build; the fix of an OS package of a local image is a new deployment; this changes 20261129-16
 - 20261205-02 Nestor 83829848a151 The fix of a base image file with a newer registry digest is a new deployment of the image, not a change of BASE_IMAGE
-- 20261205-03 Nestor 83829848a151 update.sh keeps the image of the last build as gustaw_security_scanner:previous for a rollback; --purge does not remove it
+- 20261205-03 Nestor 83829848a151 update.sh keeps the image of the last build as gustav_security_scanner:previous for a rollback; --purge does not remove it
 - 20261211-01 Nestor 963821b96027 The service has one credential store and one preload of maya-auth; the preload reads each configured secret by vault, system and key; a missing secret stops the start; the vault lookup and the secrets proxy are removed
-- 20261211-02 Nestor 963821b96027 A tag gustaw_security_scanner-vX.Y.Z runs the tests, builds the image from the repository files only, pushes ghcr.io/npstash/gustaw_security_scanner:X.Y.Z and :latest, and publishes a release with the deploy bundle and SHA256SUMS; this replaces update.sh and the lookups of other repositories
+- 20261211-02 Nestor 963821b96027 A tag gustav_security_scanner-vX.Y.Z runs the tests, builds the image from the repository files only, pushes ghcr.io/npstash/gustav_security_scanner:X.Y.Z and :latest, and publishes a release with the deploy bundle and SHA256SUMS; this replaces update.sh and the lookups of other repositories
 - 20261211-03 Nestor 963821b96027 The client of the Agent Broker and the client of hostops are release wheels pinned by URL; the own hostops client is removed
 - 20261212-01 Nestor 565bbb013cff The service uses maya-auth 0.0.5 and needs a credential daemon with its socket protocol: the result of secrets.get is {url, authority_info, secrets}
 - 20261214-01 Nestor 34d870f4ac42 The scanner names its client ID as its user at the Agent Broker; each message is one session with a new chat, and the scanner deletes the session and then the chat after the reply
