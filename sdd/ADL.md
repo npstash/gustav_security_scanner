@@ -1,4 +1,8 @@
-# ADL — gustav_security_scanner
+# Architecture Decision Log (ADL)
+
+The log of the decisions that change the design. Write one line for each decision. The AI agent adds the lines.
+
+## Log
 
 - 20261122-01 Nestor 770a0870b1c2 Trivy scans the host and the image of each container; Vuls is not used
 - 20261122-02 Nestor 770a0870b1c2 Trivy reads the whole host file system read-only, also the language packages
@@ -155,3 +159,4 @@
 - 20261211-03 Nestor 963821b96027 The client of the Agent Broker and the client of hostops are release wheels pinned by URL; the own hostops client is removed
 - 20261212-01 Nestor 565bbb013cff The service uses maya-auth 0.0.5 and needs a credential daemon with its socket protocol: the result of secrets.get is {url, authority_info, secrets}
 - 20261214-01 Nestor 34d870f4ac42 The scanner names its client ID as its user at the Agent Broker; each message is one session with a new chat, and the scanner deletes the session and then the chat after the reply
+- 20261220-01 Nestor a4d6092c22c9 The project has a service SDD
