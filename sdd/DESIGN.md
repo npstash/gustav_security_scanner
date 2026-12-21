@@ -32,7 +32,7 @@ flowchart TD
     O[Operator<br/><i>person or agent</i>] -->|deploys, runs commands| S[gustav_security_scanner<br/><i>this system</i>]
     M -->|button actions, HTTP| S
     S -->|posts, edits and deletes posts, REST API| M
-    S -->|plan requests, HTTPS| B[Agent Broker<br/><i>external system</i>]
+    S -->|plan requests, HTTP| B[Agent Broker<br/><i>external system</i>]
     S -->|host and Docker operations, JSON-RPC, Unix socket| H[hostops<br/><i>external system</i>]
     S -->|reads secrets, Unix socket| C[Credential daemon of maya-auth<br/><i>external system</i>]
     S -->|reads manifests, tags and images, HTTPS| R[Image registries<br/><i>external system</i>]
@@ -42,7 +42,8 @@ flowchart TD
 - **Approver:** a Mattermost user of the setting `approvers`. Approves, ignores, unignores or marks a fix as done.
 - **Operator:** deploys the service with the deployment project, and runs the commands of section 6.1.
 - **Mattermost:** shows the summary and the posts of the fixes. Sends each button click to the service.
-- **Agent Broker:** runs the planner agent in a session with only web tools.
+- **Agent Broker:** runs the planner agent in a session with only web tools. The service reaches it in the Docker
+  network `gustav`.
 - **hostops:** the host operation service of the target host. It does each Docker and host operation of the service.
 - **Credential daemon of maya-auth:** gives the secrets of the service from its vault.
 - **Image registries:** give the digests and the tags of the images, and the images for the upstream scans.
@@ -73,7 +74,7 @@ flowchart TD
     T -->|loads the database, HTTPS| V[Trivy database]
     SV -->|reads manifests and tags, HTTPS| R
     SV -->|posts, REST API| M
-    SV -->|sessions, HTTPS| B[Agent Broker]
+    SV -->|sessions, HTTP| B[Agent Broker]
     SV -->|preload of the secrets, Unix socket| C[Credential daemon of maya-auth]
 ```
 
@@ -123,7 +124,7 @@ flowchart TD
     CLI -->|preload, secrets.get| C[Credential daemon]
     HA -->|JSON-RPC| H[hostops]
     RC -->|HTTPS| R[Image registries]
-    PN -->|HTTPS| B[Agent Broker]
+    PN -->|HTTP| B[Agent Broker]
     MP -->|REST API| M
     ST -->|SQL| D[(State database)]
 ```
@@ -642,7 +643,7 @@ sequenceDiagram
   `gustav_security_scanner`.
 - The session has the model, the effort and only the tools of the selected model. The chat is in the workspace
   `planner.workspace` (`PLANNER_WORKSPACE`, gustav_security_scanner).
-- The client trusts only the certificate `planner.cert_file` of the broker.
+- The client reaches the broker with HTTP in the Docker network `gustav`, with the login of the broker.
 - `planner.timeout_seconds` (`PLANNER_TIMEOUT_S`, 1800 s) limits the creation of the session and the wait for the
   reply.
 - The cleanup runs after this limit. A reply that came is kept.
@@ -672,8 +673,7 @@ holds it. A key that the table names `removed` is a configuration error.
 | `trivy.image` | yes | none | The Trivy image with its digest |
 | `trivy.timeout` | no | `TRIVY_TIMEOUT` | The time limit of Trivy |
 | `trivy.hidden_paths` | no | none | The absolute host paths that the host scan does not see, e.g. `/home` and `/mnt` |
-| `planner.url` | yes | none | The URL of the Agent Broker |
-| `planner.cert_file` | yes | none | The certificate of the broker in the container |
+| `planner.url` | no | `PLANNER_URL` | The URL of the Agent Broker |
 | `planner.models` | yes | none | The models that the service can use, as `agent:model` |
 | `planner.model` | yes | none | The default model. It must be in `planner.models` |
 | `planner.agents.<agent>.tools` | yes | none | The only tools of a session of the agent |
@@ -897,7 +897,7 @@ The service container runs the image `ghcr.io/npstash/gustav_security_scanner:<v
 
 - The container and the Compose project have the name `gustav_security_scanner`. It restarts unless it is stopped.
 - It runs as `HOST_UID:HOST_GID` of `.env`, with a read-only root file system and `no-new-privileges`. It has no
-  Docker socket and no port on the host.
+  Docker socket and no port on the host. It is in the Docker network `gustav` of the gustav services.
 - It stops within `STOP_GRACE_S` (20 s).
 - The `compose.override.yaml` of the host mounts `/run/gustav` read-only and adds the Docker network of Mattermost.
 
@@ -905,7 +905,7 @@ The service container runs the image `ghcr.io/npstash/gustav_security_scanner:<v
 | --- | --- | --- |
 | tmpfs, owner `HOST_UID` | `/home/gustav_security_scanner` | `HOME` |
 | tmpfs, owner `HOST_UID` | `/tmp` | Temporary files |
-| `${HOST_CONFIG_HOME}/gustav_security_scanner` (read-only) | `.config/gustav_security_scanner` below `HOME` | `config.yaml`, the certificate of the Agent Broker |
+| `${HOST_CONFIG_HOME}/gustav_security_scanner` (read-only) | `.config/gustav_security_scanner` below `HOME` | `config.yaml` |
 | `${HOST_DATA_HOME}/gustav_security_scanner` | `.local/share/gustav_security_scanner` below `HOME` | `state.db`, `host.lock`, `results/` |
 | `${HOST_STATE_HOME}/gustav_security_scanner` | `.local/state/gustav_security_scanner` below `HOME` | The log file |
 | `/etc/localtime` (read-only) | `/etc/localtime` | The time zone of `schedule` and of the messages |
@@ -982,6 +982,7 @@ The service container runs the image `ghcr.io/npstash/gustav_security_scanner:<v
 | `TOKEN_SECRET` | mattermost_token | name | `mattermost.token_secret` | Secret with the access token of the bot |
 | `MENTION_ON_CRITICAL` | all | user or group | `mattermost.mention_on_critical` | Mention of a new critical fix that is not automatic |
 | `TRIVY_TIMEOUT` | 30m | Trivy duration | `trivy.timeout` | Time limit of Trivy for one scan |
+| `PLANNER_URL` | http://gustav_agent_broker:38443 | URL | `planner.url` | URL of the Agent Broker in the Docker network `gustav` |
 | `PLANNER_WORKSPACE` | gustav_security_scanner | name | `planner.workspace` | Workspace of the chats at the agent |
 | `PLANNER_BATCH` | 5 | candidates | `planner.batch` | Candidates in one request to the agent |
 | `PLANNER_TIMEOUT_S` | 1800 | s | `planner.timeout_seconds` | Time limit of the creation of a session and of the reply |
