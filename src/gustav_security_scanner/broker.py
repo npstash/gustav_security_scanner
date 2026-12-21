@@ -97,7 +97,7 @@ async def _reply(session: abc_.SessionClient, text: str) -> str:
     reader = asyncio.create_task(read())
     try:
         await ready.wait()
-        await session.send_command(command_id, text)
+        await session.send_command(command_id=command_id, text=text)
         while True:
             event = await events.get()
             if isinstance(event, abc_.ReplyEvent) and event.command_id == command_id:

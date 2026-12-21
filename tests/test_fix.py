@@ -250,6 +250,7 @@ def test_the_configuration_needs_a_digest() -> None:
     with pytest.raises(ConfigError, match="planner.models"):
         parse(raw)
     raw["planner"]["model"] = "claude:<model>"
+    assert parse(raw).planner.url == "http://h:38443"     # the configured URL
     del raw["planner"]["url"]
     assert parse(raw).planner.url == "http://gustav_agent_broker:38443"
 

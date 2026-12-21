@@ -4,7 +4,7 @@
 
 ### Functional changes
 - The container is in the Docker network `gustav` of the gustav services.
-- The planner reaches the Agent Broker with HTTP, by default at `http://gustav_agent_broker:38443`. `planner.url` is optional. The setting `planner.cert_file` and the certificate of the broker are removed.
+- The planner reaches the Agent Broker with HTTP, by default at `http://gustav_agent_broker:38443`. `planner.url` is optional.
 - The scanner uses the client library 0.1.2 of the Agent Broker.
 
 ## 0.0.4 — 2026-12-19 — 53a58a9c3dd0
