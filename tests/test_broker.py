@@ -11,7 +11,7 @@ import pytest
 from gustav_agent_broker_client import (ChatChoice, ConnectionListener, HttpBrokerClient, HttpSessionClient,
                                         ToolPolicy)
 from gustav_agent_broker_client.jsontypes import JsonObject
-from gustav_agent_broker_client.testing import PASSWORD, USERNAME, FakeBroker, make_tls_files
+from gustav_agent_broker_client.testing import PASSWORD, USERNAME, FakeBroker
 
 from gustav_security_scanner.broker import CLIENT_ID, BrokerAsker
 from gustav_security_scanner.config import PlannerAgent, PlannerSettings
@@ -21,7 +21,7 @@ REPLY = '{"entries": []}'
 
 
 def planner(broker: FakeBroker, timeout_seconds: int = 10) -> PlannerSettings:
-    return PlannerSettings(url=broker.url, cert_file=str(broker.tls.cert), agent="claude", model="opus",
+    return PlannerSettings(url=broker.url, agent="claude", model="opus",
                            models=("claude:opus",), agents={"claude": PlannerAgent(tools=("WebSearch",), effort="high")},
                            effort="high", allow_tools=("WebSearch",), workspace="gustav_security_scanner", batch=10,
                            timeout_seconds=timeout_seconds)
@@ -40,7 +40,7 @@ def reply(broker: FakeBroker, session_id: str, body: JsonObject) -> None:
 def run(tmp_path: Path, on_command: OnCommand | None, timeout_seconds: int = 10) -> tuple[str | PlanError, FakeBroker]:
     """Ask the planner once against the fake. Give the reply or the PlanError, and the fake."""
     async def scenario() -> tuple[str | PlanError, FakeBroker]:
-        broker = FakeBroker(make_tls_files(tmp_path / "tls"))
+        broker = FakeBroker()
         if on_command is not None:
             hook = on_command
             broker.on_command = lambda session_id, body: hook(broker, session_id, body)

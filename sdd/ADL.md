@@ -160,3 +160,5 @@ The log of the decisions that change the design. Write one line for each decisio
 - 20261212-01 Nestor 565bbb013cff The service uses maya-auth 0.0.5 and needs a credential daemon with its socket protocol: the result of secrets.get is {url, authority_info, secrets}
 - 20261214-01 Nestor 34d870f4ac42 The scanner names its client ID as its user at the Agent Broker; each message is one session with a new chat, and the scanner deletes the session and then the chat after the reply
 - 20261220-01 Nestor a4d6092c22c9 The project has a service SDD
+- 20261221-01 Nestor e6d34e76fdd0 The container joins the Docker network gustav of the gustav services
+- 20261221-02 Nestor e6d34e76fdd0 The planner reaches the Agent Broker by its container name with plain HTTP and no certificate; this replaces 20261128-01

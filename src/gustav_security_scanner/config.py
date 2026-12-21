@@ -13,6 +13,7 @@ from .jsonutil import as_bool, as_dict, as_int, as_str, opt_str, str_list
 APP_FOLDER = Path("gustav_security_scanner")
 CONFIG_FILE = "config.yaml"
 HOSTOPS_SOCKET = "/run/gustav/hostops.sock"  # the default of docker.hostops
+PLANNER_URL = "http://gustav_agent_broker:38443"  # the default of planner.url: the broker in the network gustav
 BROKER_USERNAME = "broker_username"  # the name of the login of the Agent Broker in credentials.secrets
 BROKER_PASSWORD = "broker_password"
 
@@ -67,8 +68,7 @@ class PlannerAgent:
 class PlannerSettings:
     """The planner agent through the Agent Broker. agent, model, effort and allow_tools are the chosen model."""
 
-    url: str  # e.g. https://<host>:38443
-    cert_file: str  # the certificate of the broker in the container: the only certificate that the client trusts
+    url: str  # e.g. http://gustav_agent_broker:38443
     agent: str  # the agent of the broker, e.g. claude
     model: str  # a model ID of GET /models of the agent
     models: tuple[str, ...]  # the models that the scanner can use: agent:model
@@ -272,8 +272,7 @@ def parse(raw: object) -> Settings:
                 hidden_paths=hidden,
             ),
             planner=PlannerSettings(
-                url=as_str(pl.get("url"), "planner.url"),
-                cert_file=as_str(pl.get("cert_file"), "planner.cert_file"),
+                url=as_str(pl.get("url", PLANNER_URL), "planner.url"),
                 agent="", model="", effort=None, allow_tools=(),
                 models=tuple(str_list(pl.get("models"), "planner.models")),
                 agents=agents,

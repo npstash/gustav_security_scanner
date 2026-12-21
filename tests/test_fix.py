@@ -202,8 +202,7 @@ trivy:
   timeout: 30m
   hidden_paths: [/home, /root, /mnt, /media, /var/lib/docker, /proc, /sys, /run]
 planner:
-  url: https://h:38443
-  cert_file: /home/gustav_security_scanner/.config/gustav_security_scanner/agent_broker.crt
+  url: http://h:38443
   agents:
     claude: {tools: [WebSearch, WebFetch], effort: medium}
     opencode: {tools: [webfetch, websearch]}
@@ -247,14 +246,13 @@ def test_the_configuration_needs_a_digest() -> None:
     assert parse(raw).schedule is None                     # the deployment sets the time
     planner = parse(raw).planner
     assert (planner.agent, planner.model) == ("claude", "<model>")
-    assert planner.cert_file.endswith("/agent_broker.crt")
     raw["planner"]["model"] = "claude:haiku"
     with pytest.raises(ConfigError, match="planner.models"):
         parse(raw)
     raw["planner"]["model"] = "claude:<model>"
-    del raw["planner"]["cert_file"]
-    with pytest.raises(ConfigError, match="planner.cert_file"):
-        parse(raw)
+    assert parse(raw).planner.url == "http://h:38443"     # the configured URL
+    del raw["planner"]["url"]
+    assert parse(raw).planner.url == "http://gustav_agent_broker:38443"
 
 
 def test_planner_models_choose_agent_tools_and_effort() -> None:

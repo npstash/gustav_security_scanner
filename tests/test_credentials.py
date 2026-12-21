@@ -23,7 +23,7 @@ def raw_settings() -> dict[str, object]:
         "mattermost": {"base_url": "http://mm", "channel": "team:channel", "callback_url": "http://s/action"},
         "trivy": {"image": "aquasec/trivy:0.76.2@sha256:" + "a" * 64},
         "deployment": {"workspace_folder": "projects/deployment_h", "host_clone": "/home/u/repos/deployment_h"},
-        "planner": {"url": "https://h:38443", "cert_file": "/c/agent_broker.crt", "model": "claude:opus",
+        "planner": {"url": "http://h:38443", "model": "claude:opus",
                     "models": ["claude:opus"], "agents": {"claude": {"tools": ["WebSearch"]}}},
         "credentials": {"vault": creds.vault, "socket": creds.socket, "secrets": {
             name: {"system": ref.system, "key": ref.key, "env": ref.env} for name, ref in creds.secrets.items()}},

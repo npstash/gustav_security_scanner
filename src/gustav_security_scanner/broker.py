@@ -39,8 +39,8 @@ class BrokerAsker(Asker):
         loop = asyncio.get_running_loop()
         deadline = loop.time() + s.timeout_seconds
         tools = abc_.ToolPolicy(allow=s.allow_tools, deny=())
-        async with abc_.HttpBrokerClient(s.url, self._username, self._password, CLIENT_ID,
-                                         cert_file=s.cert_file) as broker:
+        async with abc_.HttpBrokerClient(url=s.url, username=self._username, password=self._password,
+                                         client_id=CLIENT_ID) as broker:
             chat = abc_.NewChat(workspace=s.workspace, model=s.model, effort=s.effort, force=True)
             try:
                 session = await asyncio.wait_for(
@@ -97,7 +97,7 @@ async def _reply(session: abc_.SessionClient, text: str) -> str:
     reader = asyncio.create_task(read())
     try:
         await ready.wait()
-        await session.send_command(command_id, text)
+        await session.send_command(command_id=command_id, text=text)
         while True:
             event = await events.get()
             if isinstance(event, abc_.ReplyEvent) and event.command_id == command_id:
