@@ -1,5 +1,12 @@
 # Releases
 
+## 0.0.7 — 2026-12-22 — 3463b2b3da8f
+
+### Functional changes
+- The service uses the wheel maya-creds 0.0.6. maya-creds replaces maya-auth.
+- The service needs the credential daemon maya-creds-vaultkeeper-daemon. Set `credentials.socket` to its socket, e.g. `/run/gustav/maya-creds-vaultkeeper-daemon.sock`.
+- The deploy bundle and `prepare.sh` use the grants files `maya-creds-vaultkeeper-daemon-grants.yaml` and `maya-creds-vaultkeeper-daemon-grants.override.yaml`. They do not read the grants files with the old name.
+
 ## 0.0.6 — 2026-12-22 — 5c0238836371
 
 ### Functional changes

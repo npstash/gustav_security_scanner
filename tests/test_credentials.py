@@ -1,4 +1,4 @@
-"""The secrets of the service: the credentials section of the configuration and the credential store of maya-auth.
+"""The secrets of the service: the credentials section of the configuration and the credential store of maya-creds.
 
 The system names are invented. The fake store of the fixture ``credentials_store`` stands for the credential daemon
 and the vault.
@@ -9,7 +9,7 @@ import dataclasses
 
 import pytest
 from fakes import SECRET_VALUES, SECRETS, VAULT, settings
-from maya_auth import CredentialStore, SecretNotFoundError
+from maya_creds import CredentialStore, SecretNotFoundError
 
 from gustav_security_scanner import cli
 from gustav_security_scanner.config import BROKER_USERNAME, ConfigError, Credentials, SecretRef, parse
@@ -31,7 +31,7 @@ def raw_settings() -> dict[str, object]:
 
 
 def test_the_configuration_gives_the_vault_the_socket_and_each_secret() -> None:
-    assert settings().credentials == Credentials(vault=VAULT, socket="/run/example/maya-auth-vaultkeeper-daemon.sock",
+    assert settings().credentials == Credentials(vault=VAULT, socket="/run/example/maya-creds-vaultkeeper-daemon.sock",
                                                  secrets=SECRETS)
 
 

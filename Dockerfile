@@ -1,7 +1,7 @@
 # Image of the security scanner.
 # The build context is the root of the repository: the release workflow builds from the files of the tag.
 # .dockerignore keeps git data and local files out. The image holds no secret and no vault.
-# maya-auth and the clients of the Agent Broker and of hostops come as release wheels, pinned by URL in requirements.txt.
+# maya-creds and the clients of the Agent Broker and of hostops come as release wheels, pinned by URL in requirements.txt.
 # A host mounts the socket folder /run/gustav of the credential daemon and hostops (compose.override.yaml of the host).
 # The scanner reaches Docker and the host only through the host operation service hostops. The image has no Docker CLI.
 

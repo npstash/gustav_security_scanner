@@ -7,7 +7,7 @@
 # Service user: SERVICE_USER of config/service.env in the folder of FILE. The process then runs as the service user,
 # and the host folders are the XDG folders of the service user. sudo -u makes its folders and files.
 # Without a service user, the process runs as the user that deploys, with the XDG folders of this user.
-# Grants files: hostops-grants.yaml and maya-auth-vaultkeeper-daemon-grants.yaml of the project, and each
+# Grants files: hostops-grants.yaml and maya-creds-vaultkeeper-daemon-grants.yaml of the project, and each
 # .override.yaml of the folder of FILE. The script replaces each ${NAME} with its value in .env and writes them into the deploy folder, mode 644.
 # Docker and the host: the scanner uses only the host operation service hostops. The container gets no Docker socket.
 # The script stops if the process user cannot write to the socket of hostops. FILE must mount /run/gustav.
@@ -19,7 +19,7 @@ APP_FOLDER="gustav_security_scanner"
 # The host folder of the Trivy cache, below HOST_CACHE_HOME. The scanner container does not mount it.
 TRIVY_CACHE_FOLDER="gustav_security_scanner-trivy"
 # The daemons of the host that read a grants file of the deploy folder.
-DAEMONS="hostops maya-auth-vaultkeeper-daemon"
+DAEMONS="hostops maya-creds-vaultkeeper-daemon"
 # The socket of hostops on the host. compose.override.yaml mounts /run/gustav at the same path.
 HOSTOPS_SOCKET="/run/gustav/hostops.sock"
 PROJECT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

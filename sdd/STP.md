@@ -2,7 +2,7 @@
 
 The automatic tests use the test doubles of `tests/fakes.py`: a host access in memory, a Mattermost poster in
 memory, a registry and an agent with fixed answers. Some tests use the verified fake of the client library of
-`hostops`, the verified fake of the Agent Broker, or the fake credential store of maya-auth. Each test writes only
+`hostops`, the verified fake of the Agent Broker, or the fake credential store of maya-creds. Each test writes only
 into `.local_assets/`.
 
 ## 1. Unit tests
@@ -14,7 +14,7 @@ into `.local_assets/`.
 | `tests/test_credentials.py::test_the_env_of_a_secret_is_optional` | Removes `env` of one secret. Expects no environment variable for that secret. | Configuration |
 | `tests/test_credentials.py::test_each_secret_of_the_service_must_be_configured` | Removes one of `mattermost_token`, `broker_username` and `broker_password`, one in each case. Expects a configuration error that names the secret. | Configuration |
 | `tests/test_credentials.py::test_the_store_gives_the_preloaded_value_of_each_secret` | Preloads the secrets into the fake store as the start of the service does. Reads each secret by its name. Expects its value. | Command line |
-| `tests/test_credentials.py::test_a_missing_secret_raises` | Reads a secret with a key that the store does not have. Expects the error "secret not found" of maya-auth. | Command line |
+| `tests/test_credentials.py::test_a_missing_secret_raises` | Reads a secret with a key that the store does not have. Expects the error "secret not found" of maya-creds. | Command line |
 | `tests/test_scan.py::test_inventory_groups_containers_by_image` | Lists four containers of three images with the fake host. Expects the host target, one target for each image, the containers of a shared image in one target, a registry image with its digest reference, a local image without it, and the Compose service of a container. | Inventory |
 | `tests/test_scan.py::test_a_container_without_a_reference_gets_a_name_of_its_image` | Gives a container without a reference and an image with a tag, with only a digest, and no image. Expects the tag, then the digest reference, then the image ID. Expects the reference of a container that has one. | Inventory |
 | `tests/test_scan.py::test_host_scan_hides_paths_and_mounts_root_read_only` | Makes the Trivy container of the host. Expects the Trivy cache read-write, `/` read-only at `/host`, an empty tmpfs for each hidden path below `/host`, the network `bridge` and the `rootfs` scan of `/host`. | Trivy runner |
