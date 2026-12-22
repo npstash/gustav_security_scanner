@@ -1,7 +1,7 @@
 # The grants of the security scanner at the host operation service hostops.
 # prepare.sh replaces each variable reference with its value in .env and writes the file into the deploy folder, mode 644.
 # The grants that depend on the host are in hostops-grants.override.yaml of the deployment project, e.g. the
-# Caddyfile of containers.read_file.
+# route file of Traefik of containers.read_file.
 # Each containers.run entry can run any code with its image, user, network and mounts.
 containers.run:
   - image: aquasec/trivy

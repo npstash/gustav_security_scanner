@@ -1,5 +1,11 @@
 # Releases
 
+## 0.0.6 — 2026-12-22 — 5c0238836371
+
+### Functional changes
+- The exposure check reads the public host names from the dynamic configuration file of Traefik: `exposure.traefik_container` (default `traefik`) and `exposure.traefik_routes`.
+- A route to a container in a Docker network makes that container public, also with no published port.
+
 ## 0.0.5 — 2026-12-21 — e6d34e76fdd0
 
 ### Functional changes

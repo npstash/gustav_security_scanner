@@ -11,7 +11,7 @@ from gustav_security_scanner.candidates import build
 from gustav_security_scanner.config import Folders
 from gustav_security_scanner.executor import Executor
 from gustav_security_scanner.host import ContainerRun
-from gustav_security_scanner.exposure import caddy_sites, describe
+from gustav_security_scanner.exposure import ProxyRoutes, describe, traefik_routes
 from gustav_security_scanner.models import (ActionStatus, ComposeRef, Finding, FixAction, FixKind, Impact, Risk, ScanMethod,
                                      Target, TargetKind)
 from gustav_security_scanner.pipeline import agent_changes
@@ -45,11 +45,42 @@ def test_newer_tags_keep_the_form() -> None:
     assert newer_tags("latest", tags).patch == ""
 
 
-def test_caddy_sites_and_exposure() -> None:
-    text = "{\n persist_config off\n}\n# c\na.example.org {\n\treverse_proxy host.docker.internal:11000\n}\n" \
-           "b.example.org {\n\trespond /hooks/* 403\n\treverse_proxy host.docker.internal:8065\n}\n"
-    sites = caddy_sites(text)
-    assert sites == {"11000": ["a.example.org"], "8065": ["b.example.org"]}
+ROUTES = """\
+entryPoints: {web: {address: ":80"}}
+http:
+  routers:
+    one: {rule: "Host(`a.example.org`)", service: nextcloud}
+    two: {rule: "Host(`b.example.org`, `c.example.org`)", service: mattermost}
+    three: {rule: "Host(`d.example.org`) || Host(`e.example.org`)", service: login, middlewares: [limit]}
+    hooks: {rule: "Host(`b.example.org`) && PathPrefix(`/hooks/`)", service: mattermost, middlewares: [deny]}
+    mqtt: {rule: "Host(`m.example.org`) && Path(`/mqtt`)", service: mqtt, priority: 10}
+    broken: {rule: "Host(`x.example.org`)", service: missing}
+    no_rule: {service: nextcloud}
+  middlewares:
+    deny: {ipAllowList: {sourceRange: [127.0.0.1/32]}}
+  services:
+    nextcloud: {loadBalancer: {servers: [{url: "http://host.docker.internal:11000"}]}}
+    mattermost: {loadBalancer: {servers: [{url: "http://host.docker.internal:8065"}]}}
+    login: {loadBalancer: {servers: [{url: "http://gustav_voice_code:38447"}], passHostHeader: true}}
+    mqtt: {loadBalancer: {servers: [{url: "http://host.docker.internal:9001"}]}}
+"""
+
+
+def test_traefik_routes_give_the_host_names_of_each_target() -> None:
+    routes = traefik_routes(ROUTES)
+    assert routes.by_port == {"11000": ["a.example.org"], "8065": ["b.example.org", "c.example.org"],
+                              "9001": ["m.example.org"]}
+    assert routes.by_container == {"gustav_voice_code": ["d.example.org", "e.example.org"]}
+
+
+def test_traefik_routes_of_a_file_that_is_not_valid_are_empty() -> None:
+    assert traefik_routes("http: [") == ProxyRoutes()
+    assert traefik_routes("tcp: {routers: {}}") == ProxyRoutes()
+    assert traefik_routes("") == ProxyRoutes()
+
+
+def test_exposure_of_a_target() -> None:
+    sites = traefik_routes(ROUTES)
     target = Target(id="i", kind=TargetKind.IMAGE, name="x", method=ScanMethod.REMOTE,
                     ports=("172.17.0.1:11000", "0.0.0.0:4096", "127.0.0.1:2586"))
     text = describe(target, sites)
