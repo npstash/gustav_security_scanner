@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import dataclasses
+import ipaddress
 import logging
 import re
 from dataclasses import dataclass, field
@@ -17,11 +18,12 @@ log = logging.getLogger(__name__)
 SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$")
 
 
-# A host matcher of a Traefik rule: Host(`a`) or Host(`a`, `b`).
-HOST_MATCHER = re.compile(r"Host\(([^)]*)\)")
-HOST_NAME = re.compile(r"`([^`]+)`")
+# A host matcher of a Traefik rule: Host(`a`) or Host(`a`, `b`). A "!" before it negates it.
+HOST_MATCHER = re.compile(r"(!\s*)?\bHost\(([^)]*)\)")
+# A host name in backticks or in double quotes.
+HOST_NAME = re.compile(r"`([^`]+)`|\"([^\"]+)\"")
 # The host part of an upstream URL that means the Docker host: its ports are the published ports.
-DOCKER_HOST_NAMES = frozenset({"host.docker.internal", "localhost", "127.0.0.1"})
+DOCKER_HOST_NAMES = frozenset({"host.docker.internal", "localhost"})
 
 
 @dataclass(frozen=True)
@@ -40,15 +42,40 @@ def _mapping(value: object) -> dict[str, object]:
 
 
 def _hosts(rule: str) -> list[str]:
-    """Each host name of the Host matchers of a Traefik rule. Other matchers, e.g. PathPrefix, do not count."""
-    return [name for matcher in HOST_MATCHER.findall(rule) for name in HOST_NAME.findall(matcher)]
+    """Each host name of the Host matchers of a Traefik rule.
+
+    A negated Host matcher and the other matchers, e.g. PathPrefix or HostRegexp, do not count.
+    """
+    names: list[str] = []
+    for negation, arguments in HOST_MATCHER.findall(rule):
+        if negation:
+            continue
+        names += [backticks or quotes for backticks, quotes in HOST_NAME.findall(arguments)]
+    return names
 
 
-def _upstreams(service: dict[str, object]) -> list[tuple[str, str]]:
-    """The (host, port) of each server of a Traefik service. A URL with no port gives the port of its scheme."""
+def _is_docker_host(host: str) -> bool:
+    """Tell if the host of an upstream URL is the Docker host: a name of the host, or an IP address."""
+    if host.rstrip(".") in DOCKER_HOST_NAMES:
+        return True
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return True
+
+
+def _upstreams(name: str, service: dict[str, object]) -> list[tuple[str, str]]:
+    """The (host, port) of each server of the Traefik service ``name``. A URL with no port gives the port of its scheme.
+
+    A service without load balancer servers, e.g. a weighted or a mirroring service, gives a warning.
+    """
     servers = _mapping(service.get("loadBalancer")).get("servers")
+    if not isinstance(servers, list):
+        log.warning("exposure: the Traefik service %s has no load balancer servers; its targets are not known", name)
+        return []
     found: list[tuple[str, str]] = []
-    for server in servers if isinstance(servers, list) else []:
+    for server in servers:
         url = _mapping(server).get("url")
         if not isinstance(url, str):
             continue
@@ -76,15 +103,23 @@ def traefik_routes(text: str) -> ProxyRoutes:
     http = _mapping(_mapping(raw).get("http"))
     services = _mapping(http.get("services"))
     routes = ProxyRoutes()
-    for router in _mapping(http.get("routers")).values():
+    for router_name, router in _mapping(http.get("routers")).items():
         fields = _mapping(router)
         rule, service_name = fields.get("rule"), fields.get("service")
         if not isinstance(rule, str) or not isinstance(service_name, str):
             continue
-        for upstream_host, port in _upstreams(_mapping(services.get(service_name))):
-            table = routes.by_port if upstream_host in DOCKER_HOST_NAMES else routes.by_container
-            key = port if upstream_host in DOCKER_HOST_NAMES else upstream_host
-            for name in _hosts(rule):
+        service_name = service_name.partition("@")[0]        # "name@file": the name without the provider
+        if service_name not in services:
+            continue
+        upstreams = _upstreams(name=service_name, service=_mapping(services[service_name]))
+        names = _hosts(rule)
+        if upstreams and not names:
+            log.warning("exposure: the Traefik router %s reaches a service, but its host names are not known", router_name)
+        for upstream_host, port in upstreams:
+            docker_host = _is_docker_host(upstream_host)
+            table = routes.by_port if docker_host else routes.by_container
+            key = port if docker_host else upstream_host
+            for name in names:
                 if name not in table.setdefault(key, []):
                     table[key].append(name)
     return routes
@@ -95,7 +130,7 @@ def describe(target: Target, routes: ProxyRoutes) -> str:
     if target.kind is TargetKind.HOST:
         return "the Docker host"
     parts: list[str] = []
-    public = [name for container in target.containers for name in routes.by_container.get(container, [])]
+    public = [name for container in target.containers for name in routes.by_container.get(container.lower(), [])]
     for port in target.ports:
         if port == "host network":
             parts.append("host network: each port of the process is on the host")
@@ -117,9 +152,9 @@ def annotate(targets: list[Target], host: HostAccess, settings: ExposureSettings
     """The targets with their exposure. Without the route file of Traefik, only the ports count."""
     routes = ProxyRoutes()
     if settings.traefik_container and SAFE_NAME.match(settings.traefik_container):
-        result = host.read_container_file(settings.traefik_container, settings.traefik_routes)
+        result = host.read_container_file(container=settings.traefik_container, path=settings.traefik_routes)
         if result.ok:
-            routes = traefik_routes(result.stdout)
+            routes = traefik_routes(text=result.stdout)
         else:
             log.warning("exposure: cannot read the route file of Traefik: %s", result.tail(2))
-    return [dataclasses.replace(target, exposure=describe(target, routes)) for target in targets]
+    return [dataclasses.replace(target, exposure=describe(target=target, routes=routes)) for target in targets]

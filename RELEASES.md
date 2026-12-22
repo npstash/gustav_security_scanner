@@ -5,6 +5,7 @@
 ### Functional changes
 - The exposure check reads the public host names from the dynamic configuration file of Traefik: `exposure.traefik_container` (default `traefik`) and `exposure.traefik_routes`.
 - A route to a container in a Docker network makes that container public, also with no published port.
+- A Traefik router with no known host name and a service with no load balancer servers give a warning in the log.
 
 ## 0.0.5 — 2026-12-21 — e6d34e76fdd0
 

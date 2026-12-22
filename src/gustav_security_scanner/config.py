@@ -296,9 +296,10 @@ def parse(raw: object) -> Settings:
                 local_images=local_images,
             ),
             exposure=ExposureSettings(
-                traefik_container=as_str(exposure.get("traefik_container", TRAEFIK_CONTAINER),
-                                         "exposure.traefik_container"),
-                traefik_routes=as_str(exposure.get("traefik_routes", TRAEFIK_ROUTES), "exposure.traefik_routes"),
+                traefik_container=as_str(value=exposure.get("traefik_container", TRAEFIK_CONTAINER),
+                                         where="exposure.traefik_container"),
+                traefik_routes=as_str(value=exposure.get("traefik_routes", TRAEFIK_ROUTES),
+                                      where="exposure.traefik_routes"),
             ),
             credentials=_credentials(as_dict(root.get("credentials"), "credentials")),
             limits=limits,

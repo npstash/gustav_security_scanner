@@ -227,10 +227,14 @@ The target gives the mounts and the source of the scan:
 - The public host names come from the dynamic configuration file of Traefik `exposure.traefik_routes`
   (`TRAEFIK_ROUTES`) in the container `exposure.traefik_container` (`TRAEFIK_CONTAINER`). Without a container or a
   readable file, only the ports count.
-- Read the host names of each router from the `Host` matchers of its rule. Ignore the other matchers, e.g.
-  `PathPrefix`. Read the target of each router from the server URLs of its service.
-- A target `host.docker.internal`, `localhost` or `127.0.0.1` is a published port of the host. Another target is
-  a container in a Docker network: its name gives the host names to the target with that container.
+- Read the host names of each router from the `Host` matchers of its rule, in backticks or in double quotes.
+  Ignore a negated `Host` matcher and the other matchers, e.g. `PathPrefix` or `HostRegexp`. A router that reaches
+  a service, but has no host name, gives a WARNING: its host names are not known.
+- Read the target of each router from the server URLs of its service. A service name `<name>@<provider>` is the
+  service `<name>`. A service without load balancer servers, e.g. a weighted service, gives a WARNING.
+- A target `host.docker.internal`, `localhost` or an IP address is a published port of the host. Another target is
+  a container in a Docker network: its name gives the host names to the target with that container. The server URL
+  must use the container name. The comparison ignores the case.
 - A host name is public when any router for it reaches a service, also when a middleware limits a path.
 - Ignore a router with no rule or no known service, and the unknown keys.
 - The exposure is a fact for the agent. No rule raises a risk because of the exposure.

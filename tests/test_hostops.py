@@ -3,6 +3,7 @@ and the compose files."""
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 
 import pytest
@@ -151,7 +152,7 @@ http:
 """
 
 
-def test_the_exposure_reads_the_route_file_of_traefik(fake: FakeHost) -> None:
+def test_the_exposure_reads_the_route_file_of_traefik(fake: FakeHost, caplog: pytest.LogCaptureFixture) -> None:
     fake.files[("traefik", "/etc/traefik/dynamic.yaml")] = TRAEFIK_FILE
     target = Target(id="i", kind=TargetKind.IMAGE, name="o", method=ScanMethod.REMOTE, ports=("0.0.0.0:11434",))
     in_network = Target(id="v", kind=TargetKind.IMAGE, name="v", method=ScanMethod.REMOTE,
@@ -161,8 +162,10 @@ def test_the_exposure_reads_the_route_file_of_traefik(fake: FakeHost) -> None:
     assert found_in_network.exposure == "public via the reverse proxy: b.example.org"
     assert fake.calls[-1] == ("containers.read_file", {"container": "traefik", "path": "/etc/traefik/dynamic.yaml"})
     fake.files.clear()                                       # no file: only the ports count
-    [found] = annotate([target], host(fake), settings().exposure)
+    with caplog.at_level(logging.WARNING):
+        [found] = annotate([target], host(fake), settings().exposure)
     assert found.exposure == "port 11434 on all interfaces (LAN)"
+    assert "cannot read the route file of Traefik" in caplog.text
 
 
 def test_apt_fix_runs_packages_upgrade_and_reports_the_reboot(fake: FakeHost) -> None:
