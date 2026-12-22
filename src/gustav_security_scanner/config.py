@@ -14,6 +14,8 @@ APP_FOLDER = Path("gustav_security_scanner")
 CONFIG_FILE = "config.yaml"
 HOSTOPS_SOCKET = "/run/gustav/hostops.sock"  # the default of docker.hostops
 PLANNER_URL = "http://gustav_agent_broker:38443"  # the default of planner.url: the broker in the network gustav
+TRAEFIK_CONTAINER = "traefik"  # the default of exposure.traefik_container
+TRAEFIK_ROUTES = "/home/traefik/.config/traefik/dynamic.yaml"  # the default of exposure.traefik_routes
 BROKER_USERNAME = "broker_username"  # the name of the login of the Agent Broker in credentials.secrets
 BROKER_PASSWORD = "broker_password"
 
@@ -127,8 +129,8 @@ class DeploymentSettings:
 
 @dataclass(frozen=True)
 class ExposureSettings:
-    caddy_container: str  # empty: no reverse proxy
-    caddyfile: str  # the path of the Caddyfile in the container
+    traefik_container: str  # the container of the reverse proxy Traefik; empty: no reverse proxy
+    traefik_routes: str  # the path of the dynamic configuration file of Traefik in that container
 
 
 @dataclass(frozen=True)
@@ -294,8 +296,10 @@ def parse(raw: object) -> Settings:
                 local_images=local_images,
             ),
             exposure=ExposureSettings(
-                caddy_container=as_str(exposure.get("caddy_container", ""), "exposure.caddy_container"),
-                caddyfile=as_str(exposure.get("caddyfile", "/etc/caddy/Caddyfile"), "exposure.caddyfile"),
+                traefik_container=as_str(value=exposure.get("traefik_container", TRAEFIK_CONTAINER),
+                                         where="exposure.traefik_container"),
+                traefik_routes=as_str(value=exposure.get("traefik_routes", TRAEFIK_ROUTES),
+                                      where="exposure.traefik_routes"),
             ),
             credentials=_credentials(as_dict(root.get("credentials"), "credentials")),
             limits=limits,

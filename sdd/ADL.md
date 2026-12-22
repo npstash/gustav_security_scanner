@@ -162,3 +162,4 @@ The log of the decisions that change the design. Write one line for each decisio
 - 20261220-01 Nestor a4d6092c22c9 The project has a service SDD
 - 20261221-01 Nestor e6d34e76fdd0 The container joins the Docker network gustav of the gustav services
 - 20261221-02 Nestor e6d34e76fdd0 The planner reaches the Agent Broker by its container name with plain HTTP and no certificate; this replaces 20261128-01
+- 20261222-01 Nestor 5c0238836371 The exposure check reads the dynamic configuration file of Traefik through hostops; Caddy is not supported

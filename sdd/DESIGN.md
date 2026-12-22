@@ -224,8 +224,19 @@ The target gives the mounts and the source of the scan:
 
 - Describe each target in one line for the plan: the public host names of the reverse proxy, then each published
   port with its interface. A container in the host network has "host network".
-- The public host names come from the Caddyfile `exposure.caddyfile` (`CADDYFILE`) in the container
-  `exposure.caddy_container`. Without a container or a readable file, only the ports count.
+- The public host names come from the dynamic configuration file of Traefik `exposure.traefik_routes`
+  (`TRAEFIK_ROUTES`) in the container `exposure.traefik_container` (`TRAEFIK_CONTAINER`). Without a container or a
+  readable file, only the ports count.
+- Read the host names of each router from the `Host` matchers of its rule, in backticks or in double quotes.
+  Ignore a negated `Host` matcher and the other matchers, e.g. `PathPrefix` or `HostRegexp`. A router that reaches
+  a service, but has no host name, gives a WARNING: its host names are not known.
+- Read the target of each router from the server URLs of its service. A service name `<name>@<provider>` is the
+  service `<name>`. A service without load balancer servers, e.g. a weighted service, gives a WARNING.
+- A target `host.docker.internal`, `localhost` or an IP address is a published port of the host. Another target is
+  a container in a Docker network: its name gives the host names to the target with that container. The server URL
+  must use the container name. The comparison ignores the case.
+- A host name is public when any router for it reaches a service, also when a middleware limits a path.
+- Ignore a router with no rule or no known service, and the unknown keys.
 - The exposure is a fact for the agent. No rule raises a risk because of the exposure.
 
 #### Upstream check
@@ -526,7 +537,7 @@ sequenceDiagram
         P->>H: containers.run of Trivy
         H-->>P: JSON report
     end
-    P->>H: containers.read_file of the Caddyfile
+    P->>H: containers.read_file of the route file of Traefik
     loop each registry image with fixable findings
         P->>R: digest of the tag, tags
         P->>H: containers.run of Trivy for the new image
@@ -688,8 +699,8 @@ holds it. A key that the table names `removed` is a configuration error.
 | `deployment.host_clone` | yes | none | The absolute path of the clone of the deployment project on the host |
 | `deployment.host_name` | no | `HOST_NAME_TEXT` | The name of the host in the manual steps |
 | `deployment.local_images.<repository>` | no | none | A local image: `project_folder`, `deploy_folder`, `dockerfile` (`LOCAL_DOCKERFILE`) |
-| `exposure.caddy_container` | no | `CADDY_CONTAINER` | The container of the reverse proxy. Empty: no reverse proxy |
-| `exposure.caddyfile` | no | `CADDYFILE` | The path of the Caddyfile in that container |
+| `exposure.traefik_container` | no | `TRAEFIK_CONTAINER` | The container of the reverse proxy Traefik. Empty: no reverse proxy |
+| `exposure.traefik_routes` | no | `TRAEFIK_ROUTES` | The path of the dynamic configuration file of Traefik in that container |
 | `credentials` | yes | none | See section 8.2 |
 | `apply_fixes`, `dry_run` | removed | none | See "Dry run" in section 6.1 |
 
@@ -877,7 +888,7 @@ block. A reply longer than `REPLY_TEXT_MAX` (3500 characters) is cut.
 | `containers.list`, `images.list`, `packages.upgrade`, `packages.autoremove` | `{}` |
 | `compose.update_services` | Each project |
 
-The deployment project grants `containers.read_file` of the Caddyfile in `hostops-grants.override.yaml`.
+The deployment project grants `containers.read_file` of the route file of Traefik in `hostops-grants.override.yaml`.
 
 ## 9. Deployment
 
@@ -991,8 +1002,8 @@ The service container runs the image `ghcr.io/npstash/gustav_security_scanner:<v
 | `AIO_IMAGE_PREFIX` | ghcr.io/nextcloud-releases/ | prefix | `docker.aio_image_prefix` | Prefix of the Nextcloud AIO images |
 | `HOST_NAME_TEXT` | the host | text | `deployment.host_name` | Name of the host in the manual steps |
 | `LOCAL_DOCKERFILE` | Dockerfile | path | `deployment.local_images.<repository>.dockerfile` | Dockerfile of a local image in its project |
-| `CADDY_CONTAINER` | empty | name | `exposure.caddy_container` | Container of the reverse proxy |
-| `CADDYFILE` | /etc/caddy/Caddyfile | path | `exposure.caddyfile` | Caddyfile in the container of the reverse proxy |
+| `TRAEFIK_CONTAINER` | traefik | name | `exposure.traefik_container` | Container of the reverse proxy Traefik |
+| `TRAEFIK_ROUTES` | /home/traefik/.config/traefik/dynamic.yaml | path | `exposure.traefik_routes` | Dynamic configuration file in the container of Traefik |
 | `CREDENTIAL_SOCKET` | empty | path | `credentials.socket` | Socket of the credential daemon |
 | `TRIVY_RUN_TIMEOUT_S` | 3600 | s | n/a (constant) | Time limit of a Trivy container at `hostops` |
 | `PLAN_ATTEMPTS` | 2 | requests | n/a (constant) | Requests for one batch of the plan |

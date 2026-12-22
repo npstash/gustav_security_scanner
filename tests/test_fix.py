@@ -221,7 +221,7 @@ deployment:
   host_name: h
   local_images:
     app: {project_folder: projects/g/app, deploy_folder: app}
-exposure: {caddy_container: caddy, caddyfile: /etc/caddy/Caddyfile}
+exposure: {traefik_container: traefik, traefik_routes: /etc/traefik/dynamic.yaml}
 log_level: INFO
 credentials:
   vault: vault-example
@@ -231,6 +231,15 @@ credentials:
     broker_username: {system: Example Broker 01, key: username, env: GUSTAV_SECURITY_SCANNER_BROKER_USERNAME}
     broker_password: {system: Example Broker 01, key: password, env: GUSTAV_SECURITY_SCANNER_BROKER_PASSWORD}
 """
+
+
+def test_the_exposure_has_the_defaults_of_traefik() -> None:
+    raw = yaml.safe_load(CONFIG)
+    raw["deployment"]["host_clone"] = "/home/u/repos/deployment_h"
+    raw["trivy"]["image"] = "aquasec/trivy:0.76.2@sha256:" + "b" * 64
+    del raw["exposure"]
+    exposure = parse(raw).exposure
+    assert (exposure.traefik_container, exposure.traefik_routes) == ("traefik", "/home/traefik/.config/traefik/dynamic.yaml")
 
 
 def test_the_configuration_needs_a_digest() -> None:

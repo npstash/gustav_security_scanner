@@ -3,6 +3,7 @@ and the compose files."""
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 
 import pytest
@@ -132,15 +133,39 @@ def test_a_refused_scan_is_a_failed_target(fake: FakeHost, tmp_path: Path) -> No
     assert not result.ok and "not granted" in result.error
 
 
-def test_the_exposure_reads_the_caddyfile(fake: FakeHost) -> None:
-    fake.files[("caddy", "/etc/caddy/Caddyfile")] = b"a.example.org {\n\treverse_proxy host.docker.internal:11434\n}\n"
+TRAEFIK_FILE = b"""\
+http:
+  routers:
+    a:
+      rule: Host(`a.example.org`)
+      service: ollama
+    b:
+      rule: Host(`b.example.org`)
+      service: login
+  services:
+    ollama:
+      loadBalancer:
+        servers: [{url: "http://host.docker.internal:11434"}]
+    login:
+      loadBalancer:
+        servers: [{url: "http://gustav_voice_code:38447"}]
+"""
+
+
+def test_the_exposure_reads_the_route_file_of_traefik(fake: FakeHost, caplog: pytest.LogCaptureFixture) -> None:
+    fake.files[("traefik", "/etc/traefik/dynamic.yaml")] = TRAEFIK_FILE
     target = Target(id="i", kind=TargetKind.IMAGE, name="o", method=ScanMethod.REMOTE, ports=("0.0.0.0:11434",))
-    [found] = annotate([target], host(fake), settings().exposure)
+    in_network = Target(id="v", kind=TargetKind.IMAGE, name="v", method=ScanMethod.REMOTE,
+                        containers=("gustav_voice_code",))
+    found, found_in_network = annotate([target, in_network], host(fake), settings().exposure)
     assert found.exposure.startswith("public via the reverse proxy: a.example.org")
-    assert fake.calls[-1] == ("containers.read_file", {"container": "caddy", "path": "/etc/caddy/Caddyfile"})
+    assert found_in_network.exposure == "public via the reverse proxy: b.example.org"
+    assert fake.calls[-1] == ("containers.read_file", {"container": "traefik", "path": "/etc/traefik/dynamic.yaml"})
     fake.files.clear()                                       # no file: only the ports count
-    [found] = annotate([target], host(fake), settings().exposure)
+    with caplog.at_level(logging.WARNING):
+        [found] = annotate([target], host(fake), settings().exposure)
     assert found.exposure == "port 11434 on all interfaces (LAN)"
+    assert "cannot read the route file of Traefik" in caplog.text
 
 
 def test_apt_fix_runs_packages_upgrade_and_reports_the_reboot(fake: FakeHost) -> None:
@@ -233,7 +258,7 @@ def test_the_project_grants_cover_each_request(fake: FakeHost, tmp_path: Path) -
     assert len(specs) == 4 and all(covered(spec, granted["containers.run"]) for spec in specs)
     assert set(methods(fake)) - {"containers.run"} <= set(granted)
     assert granted["compose.update_services"] == [{"project": "*"}]
-    assert "containers.read_file" not in granted              # the deployment project grants the Caddyfile
+    assert "containers.read_file" not in granted              # the deployment project grants the route file
     assert "containers.control" not in granted and "deploy.run_script" not in granted
 
 

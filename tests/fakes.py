@@ -178,7 +178,7 @@ def settings(dry: bool = True) -> Settings:
                                                          "deploy_folder": "gustav_agent_broker"},
                                         "gustav_security_scanner": {"project_folder": "projects/gustav/gustav_security_scanner",
                                                              "deploy_folder": "gustav_security_scanner"}}},
-        "exposure": {"caddy_container": "caddy", "caddyfile": "/etc/caddy/Caddyfile"},
+        "exposure": {"traefik_container": "traefik", "traefik_routes": "/etc/traefik/dynamic.yaml"},
         "planner": {"url": "http://h:38443", "model": "claude:opus",
                     "models": ["claude:opus", "claude:sonnet", "opencode:cloudflare/@cf/openai/gpt-oss-120b"],
                     "agents": {"claude": {"tools": ["WebSearch", "WebFetch"], "effort": "medium"},

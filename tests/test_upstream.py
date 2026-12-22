@@ -2,16 +2,18 @@
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 from pathlib import Path
 
+import pytest
 from fakes import FakeAsker, FakeHost, FakeRegistry, settings, trivy_report
 
 from gustav_security_scanner.candidates import build
 from gustav_security_scanner.config import Folders
 from gustav_security_scanner.executor import Executor
 from gustav_security_scanner.host import ContainerRun
-from gustav_security_scanner.exposure import caddy_sites, describe
+from gustav_security_scanner.exposure import ProxyRoutes, describe, traefik_routes
 from gustav_security_scanner.models import (ActionStatus, ComposeRef, Finding, FixAction, FixKind, Impact, Risk, ScanMethod,
                                      Target, TargetKind)
 from gustav_security_scanner.pipeline import agent_changes
@@ -45,14 +47,96 @@ def test_newer_tags_keep_the_form() -> None:
     assert newer_tags("latest", tags).patch == ""
 
 
-def test_caddy_sites_and_exposure() -> None:
-    text = "{\n persist_config off\n}\n# c\na.example.org {\n\treverse_proxy host.docker.internal:11000\n}\n" \
-           "b.example.org {\n\trespond /hooks/* 403\n\treverse_proxy host.docker.internal:8065\n}\n"
-    sites = caddy_sites(text)
-    assert sites == {"11000": ["a.example.org"], "8065": ["b.example.org"]}
+ROUTES = """\
+entryPoints: {web: {address: ":80"}}
+http:
+  routers:
+    one: {rule: "Host(`a.example.org`)", service: nextcloud}
+    two: {rule: "Host(`b.example.org`, `c.example.org`)", service: mattermost}
+    three: {rule: "Host(`d.example.org`) || Host(`e.example.org`)", service: login, middlewares: [limit]}
+    hooks: {rule: "Host(`b.example.org`) && PathPrefix(`/hooks/`)", service: mattermost, middlewares: [deny]}
+    mqtt: {rule: "Host(`m.example.org`) && Path(`/mqtt`)", service: mqtt, priority: 10}
+    broken: {rule: "Host(`x.example.org`)", service: missing}
+    no_rule: {service: nextcloud}
+  middlewares:
+    deny: {ipAllowList: {sourceRange: [127.0.0.1/32]}}
+  services:
+    nextcloud: {loadBalancer: {servers: [{url: "http://host.docker.internal:11000"}]}}
+    mattermost: {loadBalancer: {servers: [{url: "http://host.docker.internal:8065"}]}}
+    login: {loadBalancer: {servers: [{url: "http://gustav_voice_code:38447"}], passHostHeader: true}}
+    mqtt: {loadBalancer: {servers: [{url: "http://host.docker.internal:9001"}]}}
+"""
+
+
+def test_traefik_routes_give_the_host_names_of_each_target() -> None:
+    routes = traefik_routes(ROUTES)
+    assert routes.by_port == {"11000": ["a.example.org"], "8065": ["b.example.org", "c.example.org"],
+                              "9001": ["m.example.org"]}
+    assert routes.by_container == {"gustav_voice_code": ["d.example.org", "e.example.org"]}
+
+
+def test_traefik_routes_of_a_file_that_is_not_valid_are_empty() -> None:
+    assert traefik_routes("http: [") == ProxyRoutes()
+    assert traefik_routes("tcp: {routers: {}}") == ProxyRoutes()
+    assert traefik_routes("") == ProxyRoutes()
+
+
+VARIANTS = """\
+http:
+  routers:
+    quotes: {rule: 'Host("q.example.org")', service: plain@file}
+    negated: {rule: "!Host(`n.example.org`) && PathPrefix(`/x`)", service: plain}
+    regexp: {rule: "HostRegexp(`^.+\\\\.example\\\\.org$`)", service: plain}
+    ipv4: {rule: "Host(`v4.example.org`)", service: ipv4}
+    ipv6: {rule: "Host(`v6.example.org`)", service: ipv6}
+    dot: {rule: "Host(`dot.example.org`)", service: dot}
+    secure: {rule: "Host(`s.example.org`)", service: secure}
+    case: {rule: "Host(`k.example.org`)", service: case}
+    weighted: {rule: "Host(`w.example.org`)", service: weighted}
+  services:
+    plain: {loadBalancer: {servers: [{url: "http://host.docker.internal:8065"}]}}
+    ipv4: {loadBalancer: {servers: [{url: "http://172.17.0.1:11000"}]}}
+    ipv6: {loadBalancer: {servers: [{url: "http://[::1]:2586"}]}}
+    dot: {loadBalancer: {servers: [{url: "http://host.docker.internal.:9001"}]}}
+    secure: {loadBalancer: {servers: [{url: "https://app"}]}}
+    case: {loadBalancer: {servers: [{url: "http://LiveKit:7880"}]}}
+    weighted: {weighted: {services: [{name: plain, weight: 1}]}}
+"""
+
+
+def test_traefik_routes_read_the_variants_of_rules_and_services(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.WARNING)
+    routes = traefik_routes(text=VARIANTS)
+    assert routes.by_port == {"8065": ["q.example.org"], "11000": ["v4.example.org"], "2586": ["v6.example.org"],
+                              "9001": ["dot.example.org"]}
+    assert routes.by_container == {"app": ["s.example.org"], "livekit": ["k.example.org"]}
+    assert "the Traefik router negated reaches a service, but its host names are not known" in caplog.text
+    assert "the Traefik router regexp reaches a service, but its host names are not known" in caplog.text
+    assert "the Traefik service weighted has no load balancer servers" in caplog.text
+
+
+def test_a_url_with_no_port_gives_the_port_of_its_scheme() -> None:
+    secure = traefik_routes(text=VARIANTS.replace('"https://app"', '"https://host.docker.internal"'))
+    plain = traefik_routes(text=VARIANTS.replace('"https://app"', '"http://host.docker.internal"'))
+    assert secure.by_port["443"] == ["s.example.org"] and plain.by_port["80"] == ["s.example.org"]
+
+
+def test_a_container_name_matches_without_case() -> None:
+    target = Target(id="l", kind=TargetKind.IMAGE, name="l", method=ScanMethod.REMOTE, containers=("LiveKit",))
+    assert describe(target=target, routes=traefik_routes(text=VARIANTS)) == "public via the reverse proxy: k.example.org"
+
+
+def test_a_route_file_that_is_not_valid_yaml_gives_a_warning(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.WARNING)
+    assert traefik_routes(text="http: [") == ProxyRoutes()
+    assert "the route file of Traefik is not valid YAML" in caplog.text
+
+
+def test_exposure_of_a_target() -> None:
+    routes = traefik_routes(ROUTES)
     target = Target(id="i", kind=TargetKind.IMAGE, name="x", method=ScanMethod.REMOTE,
                     ports=("172.17.0.1:11000", "0.0.0.0:4096", "127.0.0.1:2586"))
-    text = describe(target, sites)
+    text = describe(target, routes)
     assert text.startswith("public via the reverse proxy: a.example.org")
     assert "port 4096 on all interfaces (LAN)" in text and "port 2586 on localhost only" in text
 
