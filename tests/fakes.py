@@ -5,7 +5,7 @@ import json
 from dataclasses import dataclass, field, replace
 from collections.abc import Callable
 
-from maya_auth import FakeSecret
+from maya_creds import FakeSecret
 
 from gustav_security_scanner.config import BROKER_PASSWORD, BROKER_USERNAME, SecretRef, Settings, parse
 from gustav_security_scanner.host import (REBOOT_LINES, ComposeServices, ContainerInfo, ContainerRun, HostAccess, ImageInfo,
@@ -183,7 +183,7 @@ def settings(dry: bool = True) -> Settings:
                     "models": ["claude:opus", "claude:sonnet", "opencode:cloudflare/@cf/openai/gpt-oss-120b"],
                     "agents": {"claude": {"tools": ["WebSearch", "WebFetch"], "effort": "medium"},
                                "opencode": {"tools": ["webfetch", "websearch"]}}},
-        "credentials": {"vault": VAULT, "socket": "/run/example/maya-auth-vaultkeeper-daemon.sock", "secrets": {
+        "credentials": {"vault": VAULT, "socket": "/run/example/maya-creds-vaultkeeper-daemon.sock", "secrets": {
             name: {"system": ref.system, "key": ref.key, "env": ref.env} for name, ref in SECRETS.items()}},
     }), dry_run=dry)
 

@@ -17,14 +17,14 @@ the low-impact fixes, and each other fix after an approval in Mattermost.
   - The agent can raise the risk and the impact of a fix. It cannot lower them, add a fix or remove a fix.
   - Without a valid plan of the agent, no fix runs without an approval.
   - Use the agent only through the Agent Broker. Give the agent only web tools.
-  - Get each secret only from the credential store of maya-auth. The container has no vault.
+  - Get each secret only from the credential store of maya-creds. The container has no vault.
   - Run the service in one container with a read-only root file system and `no-new-privileges`.
   - Keep each value of a host out of the project. The deployment project of the host gives the configuration.
 
 ## 3. System context (C4 level 1)
 
 System boundary: inside are the scanner service, its Trivy containers and its stored data. Near but outside are
-`hostops`, the Docker Engine, the credential daemon of maya-auth and the deployment project of the host.
+`hostops`, the Docker Engine, the credential daemon of maya-creds and the deployment project of the host.
 
 ```mermaid
 flowchart TD
@@ -34,7 +34,7 @@ flowchart TD
     S -->|posts, edits and deletes posts, REST API| M
     S -->|plan requests, HTTP| B[Agent Broker<br/><i>external system</i>]
     S -->|host and Docker operations, JSON-RPC, Unix socket| H[hostops<br/><i>external system</i>]
-    S -->|reads secrets, Unix socket| C[Credential daemon of maya-auth<br/><i>external system</i>]
+    S -->|reads secrets, Unix socket| C[Credential daemon of maya-creds<br/><i>external system</i>]
     S -->|reads manifests, tags and images, HTTPS| R[Image registries<br/><i>external system</i>]
     S -->|loads the vulnerability database, HTTPS| V[Trivy database<br/><i>external system</i>]
 ```
@@ -45,7 +45,7 @@ flowchart TD
 - **Agent Broker:** runs the planner agent in a session with only web tools. The service reaches it in the Docker
   network `gustav`.
 - **hostops:** the host operation service of the target host. It does each Docker and host operation of the service.
-- **Credential daemon of maya-auth:** gives the secrets of the service from its vault.
+- **Credential daemon of maya-creds:** gives the secrets of the service from its vault.
 - **Image registries:** give the digests and the tags of the images, and the images for the upstream scans.
 - **Trivy database:** the vulnerability database that Trivy loads.
 
@@ -75,7 +75,7 @@ flowchart TD
     SV -->|reads manifests and tags, HTTPS| R
     SV -->|posts, REST API| M
     SV -->|sessions, HTTP| B[Agent Broker]
-    SV -->|preload of the secrets, Unix socket| C[Credential daemon of maya-auth]
+    SV -->|preload of the secrets, Unix socket| C[Credential daemon of maya-creds]
 ```
 
 - **Scanner service:** runs the scans, the approval listener and the fix worker. It holds no secret on disk.
@@ -706,7 +706,7 @@ holds it. A key that the table names `removed` is a configuration error.
 
 ### 8.2 Secrets
 
-The secrets come from the credential store of maya-auth. At the start, the preload reads each secret of
+The secrets come from the credential store of maya-creds. At the start, the preload reads each secret of
 `credentials.secrets`. A missing secret stops the start.
 
 | Key | Meaning |
@@ -899,7 +899,7 @@ The deployment project grants `containers.read_file` of the route file of Traefi
 | Hardware | **MISSING:** the hardware of the target host |
 | OS | Linux with apt (Ubuntu). The apt fixes and the kernel rules need it |
 | Container runtime | Docker Engine with the Compose plugin |
-| Host services | `hostops` with its socket `/run/gustav/hostops.sock`, and the credential daemon of maya-auth |
+| Host services | `hostops` with its socket `/run/gustav/hostops.sock`, and the credential daemon of maya-creds |
 
 ### 9.2 Containers and folders
 
@@ -950,12 +950,12 @@ The service container runs the image `ghcr.io/npstash/gustav_security_scanner:<v
 | Dependency | Container | Use |
 | --- | --- | --- |
 | Python 3.12 or later, in a venv | Scanner service | Runtime |
-| maya-auth | Scanner service | Credential store and preload |
+| maya-creds | Scanner service | Credential store and preload |
 | `gustav-agent-broker-client` | Scanner service | Sessions of the Agent Broker |
 | `gustav-hostops-client` | Scanner service | Calls to `hostops` |
 | `aquasec/trivy` | Trivy container | Scans |
 | `hostops` | Target host | Docker and host operations |
-| Credential daemon of maya-auth | Target host | Secrets |
+| Credential daemon of maya-creds | Target host | Secrets |
 
 ### 9.5 Test phases
 

@@ -225,7 +225,7 @@ exposure: {traefik_container: traefik, traefik_routes: /etc/traefik/dynamic.yaml
 log_level: INFO
 credentials:
   vault: vault-example
-  socket: /run/example/maya-auth-vaultkeeper-daemon.sock
+  socket: /run/example/maya-creds-vaultkeeper-daemon.sock
   secrets:
     mattermost_token: {system: Example Mattermost 01, key: token, env: GUSTAV_SECURITY_SCANNER_MATTERMOST_TOKEN}
     broker_username: {system: Example Broker 01, key: username, env: GUSTAV_SECURITY_SCANNER_BROKER_USERNAME}

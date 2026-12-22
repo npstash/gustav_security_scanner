@@ -150,7 +150,7 @@ class SecretRef:
 
 @dataclass(frozen=True)
 class Credentials:
-    """The secrets of the service in the credential store of maya-auth."""
+    """The secrets of the service in the credential store of maya-creds."""
 
     vault: str
     socket: str  # the socket of the credential daemon; empty: no credential daemon

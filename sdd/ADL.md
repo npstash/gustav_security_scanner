@@ -163,3 +163,4 @@ The log of the decisions that change the design. Write one line for each decisio
 - 20261221-01 Nestor e6d34e76fdd0 The container joins the Docker network gustav of the gustav services
 - 20261221-02 Nestor e6d34e76fdd0 The planner reaches the Agent Broker by its container name with plain HTTP and no certificate; this replaces 20261128-01
 - 20261222-01 Nestor 5c0238836371 The exposure check reads the dynamic configuration file of Traefik through hostops; Caddy is not supported
+- 20261222-02 Nestor 3463b2b3da8f The service uses maya-creds in place of maya-auth: the wheel maya-creds, the import maya_creds, the credential daemon maya-creds-vaultkeeper-daemon and its grants files; no old name is accepted

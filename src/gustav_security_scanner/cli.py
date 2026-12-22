@@ -19,7 +19,7 @@ import sys
 from types import FrameType
 
 from gustav_hostops_client import hostops_client
-from maya_auth import CredentialStore, CredentialStoreError, CredentialStoreFactory
+from maya_creds import CredentialStore, CredentialStoreError, CredentialStoreFactory
 
 from .config import BROKER_PASSWORD, BROKER_USERNAME, ConfigError, Credentials, Folders, Settings, environment, load
 from .executor import Executor
