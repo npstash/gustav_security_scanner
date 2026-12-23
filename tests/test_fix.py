@@ -18,7 +18,7 @@ from gustav_security_scanner.fixposts import FixPosts
 from gustav_security_scanner.mattermost import ApiPoster
 from gustav_security_scanner.models import ActionStatus, FixAction, FixKind, Impact, Risk
 from gustav_security_scanner.service import next_run
-from gustav_security_scanner.store import Store
+from gustav_security_scanner.store import Store, StoreError
 
 
 def action(kind: FixKind = FixKind.APT_UPGRADE, packages: tuple[str, ...] = ("openssl",),
@@ -72,6 +72,11 @@ def test_a_failed_step_stops_the_fix() -> None:
 def test_apt_fix_refuses_a_bad_package_name() -> None:
     with pytest.raises(FixError):
         executor().steps(action(packages=("openssl; rm -rf /",)), [])
+
+
+def test_apt_fix_refuses_an_empty_package_list() -> None:
+    with pytest.raises(FixError, match="no packages"):
+        executor().steps(action=action(packages=()), targets=[])
 
 
 def test_a_dry_fix_runs_no_command() -> None:
@@ -164,6 +169,29 @@ def test_approve_refuses_a_wrong_token_and_other_users(tmp_path: Path) -> None:
     assert stored is not None and stored.status is ActionStatus.AWAITING and not woken and not poster.replies
     status, _ = handler.handle(request("nestor", {"op": "approve_all", "action_id": "a1", "token": "tok"}))
     assert status == 400
+
+
+class FailingStore(Store):
+    """A store that cannot change the state of a fix."""
+
+    def transition(self, action_id: str, old: tuple[ActionStatus, ...], new: ActionStatus,
+                   approved_by: str | None = None, result: str | None = None) -> bool:
+        raise StoreError("the database is not writable")
+
+
+def test_a_store_error_of_a_click_does_not_block_the_next_click(tmp_path: Path) -> None:
+    store = FailingStore(path=tmp_path / "state.db")
+    poster = FakePoster()
+    order = threading.Lock()
+    handler = Approvals(store=store, approvers=("nestor",), wake=lambda: None,
+                        posts=FixPosts(store, poster, "http://cb"), order=order, later=lambda work: work())
+    add(store, poster, action())
+    click = request("nestor", {"op": "approve", "action_id": "a1", "token": "tok"})
+    with pytest.raises(StoreError):
+        handler.handle(body=click)
+    assert not order.locked()
+    stored = store.get(action_id="a1")
+    assert stored is not None and stored.status is ActionStatus.AWAITING and not poster.replies
 
 
 def test_mark_done_ticks_a_manual_fix(tmp_path: Path) -> None:

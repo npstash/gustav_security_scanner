@@ -176,10 +176,7 @@ def row_of(action: FixAction) -> str:
 
 def scan_label(run_id: str) -> str:
     """The start of a run as a label, e.g. 2026-11-23 19:10 for the run 20261123-191049-b933."""
-    try:
-        return datetime.strptime(run_id[:15], "%Y%m%d-%H%M%S").strftime("%Y-%m-%d %H:%M")
-    except ValueError:
-        return run_id
+    return datetime.strptime(run_id[:15], "%Y%m%d-%H%M%S").strftime("%Y-%m-%d %H:%M")
 
 
 @dataclass
