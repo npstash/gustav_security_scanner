@@ -960,6 +960,7 @@ The service container runs the image `ghcr.io/npstash/gustav_security_scanner:<v
 ### 9.5 Test phases
 
 `./run.sh test` makes the venv `.venv/`, installs the test dependencies and runs `tests/`.
+It measures the line coverage of `src/` and writes the detailed report into `.local_assets/coverage/`.
 
 | Phase | Folder or tool |
 | --- | --- |
