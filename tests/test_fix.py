@@ -184,9 +184,10 @@ def test_a_store_error_of_a_click_does_not_block_the_next_click(tmp_path: Path) 
     poster = FakePoster()
     order = threading.Lock()
     handler = Approvals(store=store, approvers=("nestor",), wake=lambda: None,
-                        posts=FixPosts(store, poster, "http://cb"), order=order, later=lambda work: work())
-    add(store, poster, action())
-    click = request("nestor", {"op": "approve", "action_id": "a1", "token": "tok"})
+                        posts=FixPosts(store=store, poster=poster, callback_url="http://cb"), order=order,
+                        later=lambda work: work())
+    add(store=store, poster=poster, fix=action())
+    click = request(user="nestor", context={"op": "approve", "action_id": "a1", "token": "tok"})
     with pytest.raises(StoreError):
         handler.handle(body=click)
     assert not order.locked()

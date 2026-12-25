@@ -184,9 +184,9 @@ def test_agent_changes_are_readable() -> None:
 
 def test_agent_changes_name_the_impact_the_packages_and_a_plan_that_is_not_valid() -> None:
     host = Target(id="host", kind=TargetKind.HOST, name="host", method=ScanMethod.ROOTFS)
-    findings = [Finding("host", "CVE-1", "openssl", "ubuntu", "1", "2", "HIGH"),
-                Finding("host", "CVE-2", "curl", "ubuntu", "1", "2", "HIGH")]
-    cands = build([host], findings, settings(), {})
+    findings = [Finding(target_id="host", vuln_id=f"CVE-{number}", package=package, package_type="ubuntu", installed="1",
+                        fixed="2", severity="HIGH") for number, package in ((1, "openssl"), (2, "curl"))]
+    cands = build(targets=[host], findings=findings, settings=settings(), updates={})
     reply = {"fixes": [{"candidate": cands[0].key, "impact": "medium", "packages": ["openssl"], "summary": "Upgrade"}]}
     lines = agent_changes(plan=parse_plan(text=json.dumps(reply), candidates=cands))
     assert lines == ["impact low → medium for “Upgrade”", "1 of 2 packages for “Upgrade”"]
