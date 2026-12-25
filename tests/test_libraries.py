@@ -239,6 +239,14 @@ def test_a_group_with_base_files_and_build_files_gets_both_steps() -> None:
         "golang.org/x/net"
 
 
+def test_the_summary_names_four_packages_and_counts_the_others() -> None:
+    findings = [Finding(target_id=SCANNER.id, vuln_id=f"CVE-2026-1{i}", package=f"lib{i}", package_type="python-pkg",
+                        installed="1.0.0", fixed="1.0.1", severity="HIGH") for i in range(1, 6)]
+    fix = by_part(target=SCANNER, findings=findings)["libraries"]
+    assert fix.default_summary == ("Raise lib1 to 1.0.1, lib2 to 1.0.1, lib3 to 1.0.1, lib4 to 1.0.1 and 1 more "
+                                   "in the gustav_security_scanner image")
+
+
 def test_the_key_of_a_library_fix_stays() -> None:
     """The key depends on the group and on package=fixed of the findings, not on the layer or the base check."""
     old = by_part(CLAUDE, [replace(pebble(CLAUDE), in_base_image=False)])["libraries-go"]

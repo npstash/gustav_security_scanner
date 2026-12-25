@@ -17,7 +17,7 @@ from gustav_security_scanner.exposure import ProxyRoutes, describe, traefik_rout
 from gustav_security_scanner.models import (ActionStatus, ComposeRef, Finding, FixAction, FixKind, Impact, Risk, ScanMethod,
                                      Target, TargetKind)
 from gustav_security_scanner.pipeline import agent_changes
-from gustav_security_scanner.planner import Planner, parse_plan
+from gustav_security_scanner.planner import Planner, fallback, parse_plan
 from gustav_security_scanner.registry import newer_tags, parse_reference
 from gustav_security_scanner.runner import CommandResult
 from gustav_security_scanner.store import Store
@@ -180,6 +180,18 @@ def test_agent_changes_are_readable() -> None:
                                              "remark": "exposed"}]}), cands)
     lines = agent_changes(plan)
     assert "risk high → critical for “Upgrade ssl”" in lines and "remark on “Upgrade ssl”: exposed" in lines
+
+
+def test_agent_changes_name_the_impact_the_packages_and_a_plan_that_is_not_valid() -> None:
+    host = Target(id="host", kind=TargetKind.HOST, name="host", method=ScanMethod.ROOTFS)
+    findings = [Finding(target_id="host", vuln_id=f"CVE-{number}", package=package, package_type="ubuntu", installed="1",
+                        fixed="2", severity="HIGH") for number, package in ((1, "openssl"), (2, "curl"))]
+    cands = build(targets=[host], findings=findings, settings=settings(), updates={})
+    reply = {"fixes": [{"candidate": cands[0].key, "impact": "medium", "packages": ["openssl"], "summary": "Upgrade"}]}
+    lines = agent_changes(plan=parse_plan(text=json.dumps(reply), candidates=cands))
+    assert lines == ["impact low → medium for “Upgrade”", "1 of 2 packages for “Upgrade”"]
+    assert agent_changes(plan=fallback(candidates=cands, reason="no reply")) == [
+        "no valid plan: each fix waits for an approval"]
 
 
 def test_store_keeps_the_remark_and_counts_done_fixes(tmp_path: Path) -> None:

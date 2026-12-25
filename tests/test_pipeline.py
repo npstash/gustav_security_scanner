@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import json
+import threading
 from dataclasses import replace
 from pathlib import Path
 
+import pytest
 from fakes import FakeAsker, FakeHost, FakePoster, FakeRegistry, settings, trivy_report
 
 from gustav_security_scanner.approvals import Approvals
@@ -375,3 +377,23 @@ def test_a_fix_of_a_gone_target_resolves_and_a_fix_of_an_unscanned_target_stays(
         gone = store.get(old.id)
         assert gone is not None and gone.status is ActionStatus.RESOLVED
         assert text(poster, old.post_id).startswith("**Resolved at ")
+
+
+def test_the_run_lock_is_free_after_a_lock_file_that_does_not_open(tmp_path: Path) -> None:
+    path = tmp_path / "host.lock"
+    path.mkdir()
+    lock = HostLock(path=path)
+    with pytest.raises(OSError):
+        with lock:
+            pass
+    path.rmdir()
+    entered: list[bool] = []
+
+    def hold() -> None:
+        with lock:
+            entered.append(True)
+
+    holder = threading.Thread(target=hold, daemon=True)
+    holder.start()
+    holder.join(timeout=10)
+    assert entered == [True]
