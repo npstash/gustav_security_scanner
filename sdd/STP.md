@@ -2,6 +2,83 @@
 
 **SDD template version:** 2
 
+## Terms
+
+- **Agent:** The AI agent that the Agent Broker runs for the service. It rates the candidates.
+- **Agent Broker:** An external service that runs the agent in a session.
+- **Approver:** A Mattermost user of the setting `approvers`. An approver approves, ignores, unignores or marks a fix as done.
+- **Automatic fix:** A fix that runs without an approval.
+- **Candidate:** A possible fix that the rules of the service make from the findings.
+- **Credential daemon:** The service of maya-creds on the target host. It gives the secrets of the service from its vault.
+- **Credential store:** The interface of maya-creds that gives a secret to the service.
+- **Dry run:** A run in which each fix goes through all states and runs no command. A dry fix is a fix of a dry run.
+- **Exposure:** How a target is reachable: the public host names of the reverse proxy and the published ports.
+- **Finding:** One vulnerability of one package version in one target.
+- **Fix:** An action that removes findings from one target or more, e.g. an upgrade of packages. A fix has a kind, a risk and an impact.
+- **hostops:** The host operation service of the target host. It does each Docker and host operation of the service.
+- **Impact:** What a fix does to the services of the host: low, medium or high.
+- **Key:** The identifier of a fix. The same fix in two runs has the same key.
+- **Kind:** The type of a fix. Each kind has a fixed command template in the service.
+- **Local image:** A target without a digest reference of its repository.
+- **Manual fix:** A fix with no command. Its post gives the exact steps for a person.
+- **Mattermost:** The chat server that shows the reports of the service.
+- **Nextcloud AIO image:** An image whose reference starts with the setting `docker.aio_image_prefix`.
+- **Patch tag:** The newest tag of the same form as the tag of an image that changes only the last number.
+- **Plan:** The checked reply of the agent for the candidates of a run, with one entry for each candidate.
+- **Rebuilt tag:** The tag of an image, when the registry has another digest for it.
+- **Registry image:** A target with a digest reference of its repository.
+- **Risk:** How likely a compromise is without the fix: low, high or critical.
+- **Run:** One scan of all targets, with its plan, its reports and its automatic fixes.
+- **Target:** One thing that the service scans: the host, or one image that a container uses.
+- **Trivy:** The vulnerability scanner that the service uses.
+- **Vault:** The store of the secrets of maya-creds.
+- **Vendored package:** A copy of a package inside another package.
+- **Venv seed package:** One of the packages `pip`, `setuptools` and `wheel`.
+- **Verified fake:** A fake of an API that the owner of the API supplies and tests against the contract of the API.
+
+## Test environment
+
+### Test doubles
+
+The automatic tests use the test doubles of `tests/fakes.py`:
+
+| Test double | Stands for |
+| --- | --- |
+| `FakeHost` | The host access in memory: `hostops`, with the containers, the images and the files of the host. It gives the result of each Trivy container and keeps each operation of a fix. No Trivy container runs |
+| `FakePoster` | The Mattermost poster in memory: the channel of Mattermost, with the posts, the replies and the deletions |
+| `FakeRegistry` | The image registries, with fixed digests and tags |
+| `FakeAsker` | The agent of the Agent Broker, with fixed replies |
+
+Some tests use a fake that another project supplies:
+
+| Fake | Stands for | Tests |
+| --- | --- | --- |
+| The verified fake of the client library of `hostops` | `hostops`. It holds the state of a host in memory, checks the parameters and records each call | `tests/test_hostops.py` |
+| The verified fake of the Agent Broker | The Agent Broker. It is an HTTP server on `127.0.0.1`. The client library of the Agent Broker sends the requests to it | `tests/test_broker.py` |
+| The fake credential store of maya-creds | The credential daemon and the vault. The fixture `credentials_store` of `conftest.py` makes it one time and preloads each secret of the test configuration | `tests/test_credentials.py` |
+
+### Marks
+
+None. No test needs an item of the target environment.
+
+### Test data
+
+The tests make their data: the configuration, the Trivy reports, the route files of Traefik and the replies of the
+agent. The names of the vault, of the systems and of the secrets are invented. The tests of the project files read
+`compose.yaml`, `Dockerfile`, `hostops-grants.yaml` and `mypy.ini` of the project. The tests use no data of an
+external source.
+
+### Isolation
+
+- Each test writes only into `.local_assets/` of the project: the temporary folders of pytest, the caches of pytest
+  and of mypy, and the coverage report.
+- The tests use the network only on `127.0.0.1`: the verified fake of the Agent Broker.
+- The tests run in one process. `tests/test_types.py` starts mypy as a second process.
+
+### Run
+
+`./run.sh test` runs all tests. `DESIGN 9.5` gives the test phases.
+
 ## 1. Unit tests
 
 | Test | Description | Verifies |

@@ -2,6 +2,41 @@
 
 **SDD template version:** 2
 
+## Terms
+
+- **Agent:** The AI agent that the Agent Broker runs for the service. It rates the candidates.
+- **Agent Broker:** An external service that runs the agent in a session.
+- **Approver:** A Mattermost user of the setting `approvers`. An approver approves, ignores, unignores or marks a fix as done.
+- **Automatic fix:** A fix that runs without an approval.
+- **Candidate:** A possible fix that the rules of the service make from the findings.
+- **Credential daemon:** The service of maya-creds on the target host. It gives the secrets of the service from its vault.
+- **Credential store:** The interface of maya-creds that gives a secret to the service.
+- **Deployment project:** The project that deploys the service to one host. It holds the configuration of the service for that host.
+- **Dry run:** A run in which each fix goes through all states and runs no command. A dry fix is a fix of a dry run.
+- **Exposure:** How a target is reachable: the public host names of the reverse proxy and the published ports.
+- **Finding:** One vulnerability of one package version in one target.
+- **Fix:** An action that removes findings from one target or more, e.g. an upgrade of packages. A fix has a kind, a risk and an impact.
+- **hostops:** The host operation service of the target host. It does each Docker and host operation of the service.
+- **Impact:** What a fix does to the services of the host: low, medium or high.
+- **Key:** The identifier of a fix. The same fix in two runs has the same key.
+- **Kind:** The type of a fix. Each kind has a fixed command template in the service.
+- **Local image:** A target without a digest reference of its repository.
+- **Manual fix:** A fix with no command. Its post gives the exact steps for a person.
+- **Mattermost:** The chat server that shows the reports of the service.
+- **Nextcloud AIO image:** An image whose reference starts with the setting `docker.aio_image_prefix`.
+- **Operator:** A person or an agent that deploys the service and runs its commands.
+- **Patch tag:** The newest tag of the same form as the tag of an image that changes only the last number.
+- **Plan:** The checked reply of the agent for the candidates of a run, with one entry for each candidate.
+- **Rebuilt tag:** The tag of an image, when the registry has another digest for it.
+- **Registry image:** A target with a digest reference of its repository.
+- **Risk:** How likely a compromise is without the fix: low, high or critical.
+- **Run:** One scan of all targets, with its plan, its reports and its automatic fixes.
+- **Target:** One thing that the service scans: the host, or one image that a container uses.
+- **Trivy:** The vulnerability scanner that the service uses.
+- **Vault:** The store of the secrets of maya-creds.
+- **Vendored package:** A copy of a package inside another package.
+- **Venv seed package:** One of the packages `pip`, `setuptools` and `wheel`.
+
 ## 1. Constraints
 
 ### 1.1 Design constraints
@@ -172,8 +207,8 @@ flowchart TD
 
 These rules apply to each command:
 
-- A command starts only with a valid configuration and each secret of `credentials.secrets`. Else it logs
-  `start failed` and exits with code 1. See sections 8.1 and 8.2.
+- A command starts only with a valid configuration and each secret of `credentials.secrets`. Else it exits with
+  code 1. See sections 8.1 and 8.2.
 - `--model` and `--dry-run` work only with `scan`. With another command, they are a configuration error.
 - `check` and `clear` exit with code 1 if Mattermost refuses the request.
 - The run lock lets only one scan step or fix run at a time. It applies across the `serve` and `scan` processes.
@@ -182,7 +217,7 @@ These rules apply to each command:
 #### Scheduler
 
 - Start a run each day at `SCHEDULE` (off), in the local time of the target host. With `off`, start no daily run.
-- A failed run goes to the log. The next run starts on the next day.
+- After a failed run, the next run starts on the next day.
 
 #### Fix worker
 
@@ -260,9 +295,9 @@ The target gives the mounts and the source of the scan:
   readable file, only the ports count.
 - Read the host names of each router from the `Host` matchers of its rule, in backticks or in double quotes.
   Ignore a negated `Host` matcher and the other matchers, e.g. `PathPrefix` or `HostRegexp`. A router that reaches
-  a service, but has no host name, gives a WARNING: its host names are not known.
+  a service, but has no host name, gives no host name.
 - Read the target of each router from the server URLs of its service. A service name `<name>@<provider>` is the
-  service `<name>`. A service without load balancer servers, e.g. a weighted service, gives a WARNING.
+  service `<name>`. A service without load balancer servers, e.g. a weighted service, gives no target.
 - A target `host.docker.internal`, `localhost` or an IP address is a published port of the host. Another target is
   a container in a Docker network: its name gives the host names to the target with that container. The server URL
   must use the container name. The comparison ignores the case.
@@ -291,7 +326,7 @@ The base image check applies to each local image with fixable library findings i
   `<name>:<tag>`.
 - A label without a digest or without a tag is incomplete. The service does not ask the registry.
 - Each base reference gets one request in a run.
-- A registry error is a warning in the log. It does not stop the run.
+- A registry error does not stop the run.
 
 #### Risk and impact
 
@@ -426,8 +461,7 @@ each candidate. Section 8.6 gives the request and the reply.
 - `planner.timeout_seconds` (`PLANNER_TIMEOUT_S`, 1800 s) limits the creation of the session and the wait for the
   reply.
 - The cleanup runs after this limit. A reply that came is kept.
-- The service tries each step of the cleanup. A failed step is a warning in the log with the session ID and the chat
-  ID. It is not an error of the plan.
+- The service tries each step of the cleanup. A failed step is not an error of the plan.
 - A notice of the command, or no reply in the time limit, is a failed attempt.
 - The instructions allow web searches only with CVE IDs, package names, image names and versions.
 
@@ -497,7 +531,7 @@ gives the format of each post.
 - The summary links each listed fix to its post. Without a site URL of Mattermost, the summary has no links.
 - The service deletes posts only for Unignore, for the dry fixes before a normal run, for the summaries of earlier
   runs, and for `clear`.
-- A refused post goes to the log. The state of the fix does not change.
+- A refused post does not change the state of the fix.
 - The access token of the bot never goes into a log or a message.
 
 #### States of a fix
@@ -547,7 +581,6 @@ The listener serves `POST /mattermost/action` on `listen.host` (`LISTEN_HOST`, 0
 - The reply goes to Mattermost first. Then the service changes the post. A fix starts only after its post says
   "Queued".
 - Ignore applies to one key. A changed fix of the same target, e.g. a newer version, has another key.
-- A refused click is a warning in the log.
 
 #### Dry run
 
@@ -559,6 +592,13 @@ Only `scan --dry-run` makes a dry run. The configuration has no setting for it.
 - A normal fix runs its commands also when a dry run approves or starts it.
 - A normal run first deletes the dry fixes and the dry runs. See KF-01.
 - A dry run posts to the main channel and mentions like a normal run.
+
+#### Known limits
+
+- `hostops` refuses the mount source `/` if `/run` is not a separate mount of the host. Then the host scan fails
+  with "not granted", and the summary names the host as a failed target. The image scans and the fixes still work.
+- The agent has web tools. A prompt injection in a CVE text could make it send data of the request to a web site:
+  the package versions and the exposure of the host.
 
 ### 6.2 Component interfaces
 
@@ -730,12 +770,12 @@ sequenceDiagram
     O->>P: command
     P->>P: read the configuration
     alt the configuration is not valid
-        P-->>O: start failed, exit code 1
+        P-->>O: exit code 1
     else
         P->>L: open the log file
         P->>C: preload of each secret of credentials.secrets
         alt a secret is missing
-            P-->>O: start failed, exit code 1
+            P-->>O: exit code 1
         else
             C-->>P: secrets
             P->>P: do the command
@@ -972,6 +1012,11 @@ block. A reply longer than `REPLY_TEXT_MAX` (3500 characters) is cut.
 
 The deployment project grants `containers.read_file` of the route file of Traefik in `hostops-grants.override.yaml`.
 
+#### Known limits
+
+- The grant of `containers.run` can run any code of the Trivy image with its mounts: the root file system of the
+  host (read-only) and the Trivy cache.
+
 ## 9. Deployment
 
 ### 9.1 Target environment
@@ -1052,13 +1097,6 @@ It measures the line coverage of `src/` and writes the detailed report into `.lo
 ## 10. Open issues
 
 - **DESIGN-OI-01** — The hardware of the target host is not known.
-- **DESIGN-OI-02** — Known limit: `hostops` refuses the mount source `/` if `/run` is not a separate mount of the
-  host. Then the host scan fails with "not granted", and the summary names the host as a failed target. The image
-  scans and the fixes still work.
-- **DESIGN-OI-03** — Known limit: The agent has web tools. A prompt injection in a CVE text could make it send data of
-  the request to a web site: the package versions and the exposure of the host.
-- **DESIGN-OI-04** — Known limit: The grant of `containers.run` can run any code of the Trivy image with its mounts:
-  the root file system of the host (read-only) and the Trivy cache.
 
 ## 11. Default values
 
