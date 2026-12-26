@@ -28,6 +28,8 @@
 | --- | --- |
 | D-01 | 4, 6.1, KF-01, KF-02 |
 | D-02 | 6.1, KF-03 |
+| D-03 | 8.7, 9.2 |
+| D-04 | 6.1, 8.3 |
 | C-01 | 4, 6.1, KF-05 |
 | C-02 | 3, 4, 6.1, 8.7, 9.2 |
 | C-03 | 6.1, 8.6 |
@@ -1018,6 +1020,7 @@ The service container runs the image `ghcr.io/npstash/gustav_security_scanner:<v
 - Its image has no Docker CLI.
 - It stops within `STOP_GRACE_S` (20 s).
 - The `compose.override.yaml` of the host mounts `/run/gustav` read-only and adds the Docker network of Mattermost.
+  Mattermost reaches the approval listener in that network with plain HTTP.
 
 | Host folder | Container folder | Content |
 | --- | --- | --- |

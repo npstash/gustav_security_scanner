@@ -43,6 +43,8 @@
 
 - **D-01** — Find and fix the vulnerabilities of the host and of the image of each container.
 - **D-02** — Run only the low-impact fixes without a person. A person approves each other fix.
+- **D-03** — A fault in the service container must not give access to the host.
+- **D-04** — Each fix is traceable to the person who approved it.
 
 ## 7. Constraints
 
