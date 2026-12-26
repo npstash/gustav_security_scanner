@@ -1,25 +1,33 @@
 # Design — gustav_security_scanner
 
-## 1. Overview
+**SDD template version:** 2
 
-gustav_security_scanner finds and fixes the vulnerabilities of a Docker host. It scans the host and the image of
-each container with Trivy. An agent of the Agent Broker rates the fixes. The service reports to Mattermost. It runs
-the low-impact fixes, and each other fix after an approval in Mattermost.
+## 1. Constraints
 
-## 2. Architectural drivers
+### 1.1 Design constraints
 
-- Functional requirements: the service variant has no SRS. Section 6 gives the required behaviour.
-- Quality attributes: the project has no QAS.
-- Constraints:
-  - Scan only with Trivy. Scan the host and the images of all containers, running and stopped.
-  - Reach Docker and the host only through `hostops`. The service has no Docker socket and no Docker CLI.
-  - The agent gives data, not commands. Each fix kind has a fixed command template in the service.
-  - The agent can raise the risk and the impact of a fix. It cannot lower them, add a fix or remove a fix.
-  - Without a valid plan of the agent, no fix runs without an approval.
-  - Use the agent only through the Agent Broker. Give the agent only web tools.
-  - Get each secret only from the credential store of maya-creds. The container has no vault.
-  - Run the service in one container with a read-only root file system and `no-new-privileges`.
-  - Keep each value of a host out of the project. The deployment project of the host gives the configuration.
+- **DC-01** — Run the service in one container with a read-only root file system and `no-new-privileges`.
+- **DC-02** — `containers.run` of `hostops` refuses a mount source that a container can write. Thus the service
+  container does not mount the Trivy cache.
+
+### 1.2 Constraint map
+
+| Constraint | DESIGN items |
+| --- | --- |
+| C-01 | 4, 6.1, KF-05 |
+| C-02 | 3, 4, 6.1, 8.7, 9.2 |
+| C-03 | 6.1, 8.6 |
+| C-04 | 6.1, 8.6 |
+| C-05 | 6.1 |
+| C-06 | 3, 6.1, KF-04 |
+| C-07 | 8.2, KF-06 |
+| C-08 | 8.1, 9.3 |
+| DC-01 | 9.2 |
+| DC-02 | 9.2 |
+
+## 2. Architecture choices
+
+None.
 
 ## 3. System context (C4 level 1)
 
@@ -28,7 +36,7 @@ System boundary: inside are the scanner service, its Trivy containers and its st
 
 ```mermaid
 flowchart TD
-    A[Approver<br/><i>person, Mattermost user</i>] -->|reads posts, clicks buttons| M[Mattermost<br/><i>external system</i>]
+    A[Approver<br/><i>person, Mattermost user</i>]:::external -->|reads posts, clicks buttons| M[Mattermost<br/><i>external system</i>]:::external
     O[Operator<br/><i>person or agent</i>] -->|deploys, runs commands| S[gustav_security_scanner<br/><i>this system</i>]
     M -->|button actions, HTTP| S
     S -->|posts, edits and deletes posts, REST API| M
@@ -65,8 +73,8 @@ flowchart TD
     SV -->|runs and fixes, SQL| D
     SV -->|writes reports and plan files| F
     SV -->|writes| L
-    SV -->|containers.run and other methods, JSON-RPC| H[hostops]
-    H -->|creates and starts containers, Engine API| E[Docker Engine]
+    SV -->|containers.run and other methods, JSON-RPC| H[hostops]:::external
+    H -->|creates and starts containers, Engine API| E[Docker Engine]:::external
     E -->|runs| T
     T -->|reads and writes| K
     T -->|reads, read-only mount| HF[(Root file system of the host)]
@@ -78,7 +86,8 @@ flowchart TD
     SV -->|preload of the secrets, Unix socket| C[Credential daemon of maya-creds]
 ```
 
-- **Scanner service:** runs the scans, the approval listener and the fix worker. It holds no secret on disk.
+- **Scanner service:** runs the scans, the approval listener and the fix worker. It holds no secret on disk. Its
+  code is the Python package `src/gustav_security_scanner/`.
 - **Trivy container:** scans one target and writes its JSON report to stdout. `hostops` creates it for each scan
   and gives the output to the scanner service. See "Trivy scans" in section 6.1.
 - **State database:** the runs and the fixes. See section 8.3.
@@ -133,14 +142,14 @@ flowchart TD
 - **Scheduler:** starts the daily run at the time of the setting `schedule`.
 - **Fix worker:** runs the approved fixes, one after the other.
 - **Approval listener:** the HTTP server of the Mattermost buttons. See "Approval listener" in section 6.1.
-- **Pipeline:** does one run (flows 7.1 and 7.2) and runs one fix (flow 7.3). It holds the run lock.
+- **Pipeline:** does one run (KF-01 and KF-02) and runs one fix (KF-03). It holds the run lock.
 - **Inventory:** gives the targets. See "Inventory" in section 6.1.
 - **Trivy runner:** runs a Trivy container for one target and reads its report into findings.
 - **Exposure reader:** describes how each target is reachable: the published ports and the reverse proxy.
 - **Upstream checker:** checks the registry for a rebuilt tag, a newer tag and the digest of a base image.
 - **Registry client:** reads the digest of a tag and the tags of a repository.
 - **Candidate rules:** make the fix candidates from the findings, with their risk, impact, key and manual steps.
-- **Planner client:** sends the candidates to the agent and checks its reply. See flow 7.4.
+- **Planner client:** sends the candidates to the agent and checks its reply. See KF-04.
 - **Fix posts:** the root post and the thread of each fix, and the summary.
 - **Mattermost poster:** posts, edits and deletes the posts of the bot through the REST API of Mattermost.
 - **Executor:** makes the commands of a fix from its kind and runs them.
@@ -154,7 +163,7 @@ flowchart TD
 | Container | Operation | Description |
 | --- | --- | --- |
 | Scanner service | `serve` | The default command. Fail each fix that was running: see "Fix worker". Start the approval listener, the fix worker and the scheduler. Stop at `SIGTERM` or `SIGINT`. |
-| Scanner service | `scan [--model <agent:model>] [--dry-run]` | Do one run now, with the reports and the automatic fixes, then stop. See flows 7.1 and 7.2. `--model` selects another model of `planner.models` for this run. `--dry-run` makes a dry run. The approvals of the run go to the listener of the `serve` process. |
+| Scanner service | `scan [--model <agent:model>] [--dry-run]` | Do one run now, with the reports and the automatic fixes, then stop. See KF-01 and KF-02. `--model` selects another model of `planner.models` for this run. `--dry-run` makes a dry run. The approvals of the run go to the listener of the `serve` process. |
 | Scanner service | `check` | Load the configuration and the secrets. Check the access token of the bot and the channel. Post nothing. Log the user name of the bot. |
 | Scanner service | `clear` | Delete each post of the bot in the channel: the root posts, then the replies of the bot to other posts. Log the number. Do not change the state database. |
 | Scanner service | `POST /mattermost/action` | Do the operation of a button. See "Approval listener". |
@@ -177,10 +186,32 @@ These rules apply to each command:
 
 #### Fix worker
 
-- Run each approved fix, in the order of its last change. See flow 7.3.
+- Run each approved fix, in the order of its last change. See KF-03.
 - Look for approved fixes each `WORKER_POLL_S` (60 s), and immediately after an approval.
 - At the start of `serve`, set each running fix to failed. Its output is `interrupted by a restart of the service`.
   Do not run it again.
+
+#### Run
+
+KF-01 and KF-02 show a run.
+
+1. Make the run ID `yyyymmdd-HHMMSS-xxxx` from the local start time. A normal run first deletes the dry fixes,
+   their posts, and the dry runs with their summaries.
+2. Delete the run results of the earlier runs. Write the report of each target and the list of the targets.
+3. Add the exposure, check the registries, and make the candidates. A `waiting` candidate counts in the summary only.
+4. Select the new fixes. Plan them, set their first state, apply the limits, and store them.
+
+The run closes each earlier fix of the same type that waits and that this run does not find again:
+
+- If this run has another fix of the same kind for the same target, the fix is "Superseded". Else it is "Resolved".
+- A fix of a target that this run could not scan stays.
+- A fix of a target that is gone, e.g. the image of an earlier tag, closes.
+- If the inventory failed, each fix stays.
+- A fix of an earlier run with another key, e.g. of a changed library group, becomes "Superseded".
+
+Then the run posts the summary and the new fixes: first the automatic fixes, then the fixes that wait for an
+approval, then the manual fixes. Each group is in the order of the severity. The run is "failed" if a target failed,
+else "done".
 
 #### Inventory
 
@@ -370,7 +401,7 @@ The fixed version and the summary of a library fix come from these rules:
 
 #### Plan
 
-Flow 7.4 gives the session of each request. The agent gets the candidates and the facts, and returns one entry for
+KF-04 gives the session of each request. The agent gets the candidates and the facts, and returns one entry for
 each candidate. Section 8.6 gives the request and the reply.
 
 - Send the new candidates in batches of `planner.batch` (`PLANNER_BATCH`, 5 candidates). Send each batch up to
@@ -387,6 +418,17 @@ each candidate. Section 8.6 gives the request and the reply.
 - A candidate without a valid entry keeps the values of the rules. Its fix waits for an approval.
 - A batch without a valid reply makes the plan of the run not valid. Then no fix of the run runs automatically.
 - Keep each request and each reply in the run results, for an audit.
+- Each request has its own session with a new chat. The user of the session is the client ID
+  `gustav_security_scanner`.
+- The session has the model, the effort and only the tools of the selected model. The chat is in the workspace
+  `planner.workspace` (`PLANNER_WORKSPACE`, gustav_security_scanner).
+- The client reaches the broker with HTTP in the Docker network `gustav`, with the login of the broker.
+- `planner.timeout_seconds` (`PLANNER_TIMEOUT_S`, 1800 s) limits the creation of the session and the wait for the
+  reply.
+- The cleanup runs after this limit. A reply that came is kept.
+- The service tries each step of the cleanup. A failed step is a warning in the log with the session ID and the chat
+  ID. It is not an error of the plan.
+- A notice of the command, or no reply in the time limit, is a failed attempt.
 - The instructions allow web searches only with CVE IDs, package names, image names and versions.
 
 #### First state of a fix
@@ -446,7 +488,7 @@ The service uses these methods of `hostops`. The `hostops` design defines their 
 The service posts as a bot through the REST API of Mattermost, into the channel `mattermost.channel`. Section 8.6
 gives the format of each post.
 
-- Each new fix gets one root post. Each state change edits the root post. Flow 7.3 gives the states.
+- Each new fix gets one root post. Each state change edits the root post. "States of a fix" gives the states.
 - The thread of a fix has only three replies: the description when the fix leaves its first state, the commands
   when it starts, and the output when it ends.
 - A run deletes the summaries of the earlier runs of the same type (normal or dry).
@@ -457,6 +499,28 @@ gives the format of each post.
   runs, and for `clear`.
 - A refused post goes to the log. The state of the fix does not change.
 - The access token of the bot never goes into a log or a message.
+
+#### States of a fix
+
+| State | Status line of the root post | Header mark | Buttons |
+| --- | --- | --- | --- |
+| Automatic | none | none | none |
+| Waits for an approval | none | none | Approve, Ignore |
+| Waits for a person | none | none | Mark done, Ignore |
+| Approved | `Approved at <time> by <user>.` or `Approved automatically at <time> (impact low).`, then `Queued at <time>.` | none | none |
+| Running | `Started at <time>.` | none | none |
+| Done | `Done at <time>.` | ✅ | none |
+| Failed | `Failed at <time>.` | ❗ | none |
+| Done by a person | `Marked done at <time> by <user>.` | ✅ | none |
+| Ignored | `Marked to ignore at <time> by <user>.` | ✅ | Unignore |
+| Resolved | `Resolved at <time> (not found by the scan).` | ✅ | none |
+| Superseded | `Superseded at <time>.` | none, grey colour | none |
+
+The first four states are the first states. A root post in a first state shows the description and no status line.
+
+- An automatic fix gets the lines "Approved automatically" and "Queued" when the run starts it.
+- If the executor cannot make the commands, the fix fails with the output `not started: <error>`.
+- A second click changes nothing. See "State store" in section 6.2.
 
 #### Approval listener
 
@@ -493,7 +557,7 @@ Only `scan --dry-run` makes a dry run. The configuration has no setting for it.
 - Normal fixes and dry fixes do not see each other. A dry run does not close, count or post a normal fix. Dry runs
   see each other.
 - A normal fix runs its commands also when a dry run approves or starts it.
-- A normal run first deletes the dry fixes and the dry runs. See flow 7.1.
+- A normal run first deletes the dry fixes and the dry runs. See KF-01.
 - A dry run posts to the main channel and mentions like a normal run.
 
 ### 6.2 Component interfaces
@@ -520,7 +584,9 @@ Only `scan --dry-run` makes a dry run. The configuration has no setting for it.
 
 ## 7. Key flows
 
-### 7.1 Run, part 1: scan and plan
+### KF-01 — Run, part 1: scan and plan
+
+- **Story, requirements or operations:** `scan`, `serve`
 
 ```mermaid
 sequenceDiagram
@@ -545,18 +611,14 @@ sequenceDiagram
     P->>R: digest of each base image
     P->>P: release the run lock
     P->>P: make the candidates, select the new fixes
-    P->>B: plan of each batch (7.4)
+    P->>B: plan of each batch (KF-04)
     P->>P: first states, limits
     P->>S: store the new fixes
 ```
 
-1. Make the run ID `yyyymmdd-HHMMSS-xxxx` from the local start time. A normal run first deletes the dry fixes,
-   their posts, and the dry runs with their summaries.
-2. Delete the run results of the earlier runs. Write the report of each target and the list of the targets.
-3. Add the exposure, check the registries, and make the candidates. A `waiting` candidate counts in the summary only.
-4. Select the new fixes. Plan them, set their first state, apply the limits, and store them.
+### KF-02 — Run, part 2: close, report and automatic fixes
 
-### 7.2 Run, part 2: close, report and automatic fixes
+- **Story, requirements or operations:** `scan`, `serve`
 
 ```mermaid
 sequenceDiagram
@@ -571,41 +633,15 @@ sequenceDiagram
     P->>M: post each new fix
     P->>M: edit the summary with the links
     loop each automatic fix
-        P->>P: run the fix (7.3)
+        P->>P: run the fix (KF-03)
         P->>H: commands of the fix
     end
     P->>S: finish the run
 ```
 
-The run closes each earlier fix of the same type that waits and that this run does not find again:
+### KF-03 — Approval and run of a fix
 
-- If this run has another fix of the same kind for the same target, the fix is "Superseded". Else it is "Resolved".
-- A fix of a target that this run could not scan stays.
-- A fix of a target that is gone, e.g. the image of an earlier tag, closes.
-- If the inventory failed, each fix stays.
-- A fix of an earlier run with another key, e.g. of a changed library group, becomes "Superseded".
-
-Then the run posts the summary and the new fixes: first the automatic fixes, then the fixes that wait for an
-approval, then the manual fixes. Each group is in the order of the severity. The run is "failed" if a target failed,
-else "done".
-
-### 7.3 States of a fix
-
-| State | Status line of the root post | Header mark | Buttons |
-| --- | --- | --- | --- |
-| Automatic | none | none | none |
-| Waits for an approval | none | none | Approve, Ignore |
-| Waits for a person | none | none | Mark done, Ignore |
-| Approved | `Approved at <time> by <user>.` or `Approved automatically at <time> (impact low).`, then `Queued at <time>.` | none | none |
-| Running | `Started at <time>.` | none | none |
-| Done | `Done at <time>.` | ✅ | none |
-| Failed | `Failed at <time>.` | ❗ | none |
-| Done by a person | `Marked done at <time> by <user>.` | ✅ | none |
-| Ignored | `Marked to ignore at <time> by <user>.` | ✅ | Unignore |
-| Resolved | `Resolved at <time> (not found by the scan).` | ✅ | none |
-| Superseded | `Superseded at <time>.` | none, grey colour | none |
-
-The first four states are the first states. A root post in a first state shows the description and no status line.
+- **Story, requirements or operations:** `POST /mattermost/action`, `serve`
 
 ```mermaid
 sequenceDiagram
@@ -628,11 +664,9 @@ sequenceDiagram
     L->>M: Done or Failed, output reply
 ```
 
-- An automatic fix gets the lines "Approved automatically" and "Queued" when the run starts it.
-- If the executor cannot make the commands, the fix fails with the output `not started: <error>`.
-- A second click changes nothing. See "State store" in section 6.2.
+### KF-04 — Plan session
 
-### 7.4 Plan session
+- **Story, requirements or operations:** `scan`, `serve`
 
 ```mermaid
 sequenceDiagram
@@ -650,17 +684,65 @@ sequenceDiagram
     P->>B: delete the chat
 ```
 
-- Each request has its own session with a new chat. The user of the session is the client ID
-  `gustav_security_scanner`.
-- The session has the model, the effort and only the tools of the selected model. The chat is in the workspace
-  `planner.workspace` (`PLANNER_WORKSPACE`, gustav_security_scanner).
-- The client reaches the broker with HTTP in the Docker network `gustav`, with the login of the broker.
-- `planner.timeout_seconds` (`PLANNER_TIMEOUT_S`, 1800 s) limits the creation of the session and the wait for the
-  reply.
-- The cleanup runs after this limit. A reply that came is kept.
-- The service tries each step of the cleanup. A failed step is a warning in the log with the session ID and the chat
-  ID. It is not an error of the plan.
-- A notice of the command, or no reply in the time limit, is a failed attempt.
+### KF-05 — Trivy scan of one target
+
+- **Story, requirements or operations:** Scan of one target
+
+```mermaid
+sequenceDiagram
+    participant P as Scanner service
+    participant H as hostops
+    participant E as Docker Engine
+    participant T as Trivy container
+    participant K as Trivy cache
+    participant V as Trivy database
+    participant HF as Root file system of the host
+    participant R as Image registries
+    participant F as Run results
+    P->>H: containers.run of Trivy for the target
+    H->>E: create and start the container
+    E->>T: run
+    T->>V: load the database
+    T->>K: read and write the cache
+    alt host
+        T->>HF: read the packages and the libraries
+    else registry image
+        T->>R: read the image by its digest
+    else local image
+        T->>T: read the tar file of the image
+    end
+    T-->>E: JSON report on stdout, exit code
+    E-->>H: output, exit code
+    H-->>P: output, exit code
+    P->>F: write the report of the target
+```
+
+### KF-06 — Start of a command
+
+- **Story, requirements or operations:** `serve`, `scan`, `check`, `clear`
+
+```mermaid
+sequenceDiagram
+    participant O as Operator
+    participant P as Scanner service
+    participant L as Log file
+    participant C as Credential daemon of maya-creds
+    O->>P: command
+    P->>P: read the configuration
+    alt the configuration is not valid
+        P-->>O: start failed, exit code 1
+    else
+        P->>L: open the log file
+        P->>C: preload of each secret of credentials.secrets
+        alt a secret is missing
+            P-->>O: start failed, exit code 1
+        else
+            C-->>P: secrets
+            P->>P: do the command
+            P->>L: log lines
+        end
+    end
+```
 
 ## 8. Data model
 
@@ -691,7 +773,7 @@ holds it. A key that the table names `removed` is a configuration error.
 | `planner.agents.<agent>.effort` | no | the default of the agent | The effort of a session |
 | `planner.workspace` | no | `PLANNER_WORKSPACE` | The workspace of the chats at the agent |
 | `planner.batch` | no | `PLANNER_BATCH` | The candidates in one request |
-| `planner.timeout_seconds` | no | `PLANNER_TIMEOUT_S` | See flow 7.4 |
+| `planner.timeout_seconds` | no | `PLANNER_TIMEOUT_S` | See "Plan" in section 6.1 |
 | `docker.hostops` | no | `HOSTOPS_SOCKET` | The socket of `hostops` in the container. An absolute path |
 | `docker.aio_mastercontainer` | no | `AIO_MASTERCONTAINER` | The mastercontainer that the steps of the AIO update name |
 | `docker.aio_image_prefix` | no | `AIO_IMAGE_PREFIX` | The prefix of the Nextcloud AIO images |
@@ -858,7 +940,7 @@ Scanned <n> targets, <n> failed.[ **Dry run:** no fix changes the system.]
   common prefix of the containers with `(<N> containers)`.
 - Text: up to two bold status lines, then the description while the fix is in a first state.
 - The colour is the colour of the risk. A superseded fix is grey.
-- The buttons of the state: see flow 7.3.
+- The buttons of the state: see "States of a fix" in section 6.1.
 - A dry fix has `(dry run)` before the last full stop of each status line.
 
 **Description:**
@@ -896,7 +978,7 @@ The deployment project grants `containers.read_file` of the route file of Traefi
 
 | Item | Value |
 | --- | --- |
-| Hardware | **MISSING:** the hardware of the target host |
+| Hardware | DESIGN-OI-01 |
 | OS | Linux with apt (Ubuntu). The apt fixes and the kernel rules need it |
 | Container runtime | Docker Engine with the Compose plugin |
 | Host services | `hostops` with its socket `/run/gustav/hostops.sock`, and the credential daemon of maya-creds |
@@ -907,7 +989,7 @@ The service container runs the image `ghcr.io/npstash/gustav_security_scanner:<v
 `compose.yaml`:
 
 - The container and the Compose project have the name `gustav_security_scanner`. It restarts unless it is stopped.
-- It runs as `HOST_UID:HOST_GID` of `.env`, with a read-only root file system and `no-new-privileges`. It has no
+- It runs as `HOST_UID:HOST_GID` of `.env`, with the limits of DC-01. It has no
   Docker socket and no port on the host. It is in the Docker network `gustav` of the gustav services.
 - It stops within `STOP_GRACE_S` (20 s).
 - The `compose.override.yaml` of the host mounts `/run/gustav` read-only and adds the Docker network of Mattermost.
@@ -924,8 +1006,8 @@ The service container runs the image `ghcr.io/npstash/gustav_security_scanner:<v
 
 - The Trivy cache is the host folder `${HOST_CACHE_HOME}/gustav_security_scanner-trivy`. The Trivy container mounts
   it at `/home/trivy/.cache/trivy`.
-- The service container does not mount the Trivy cache: `containers.run` refuses a mount source that a container
-  can write. `GUSTAV_SECURITY_SCANNER_TRIVY_CACHE_DIR` of `compose.yaml` gives its host path to the service.
+- The service container does not mount the Trivy cache: see DC-02. `GUSTAV_SECURITY_SCANNER_TRIVY_CACHE_DIR` of
+  `compose.yaml` gives its host path to the service.
 
 ### 9.3 Preparation of the deployment
 
@@ -967,21 +1049,18 @@ It measures the line coverage of `src/` and writes the detailed report into `.lo
 | Static analysis | mypy in strict mode on `src/`, `tests/` and `conftest.py`, through `tests/test_types.py` |
 | Unit and component tests | `tests/` |
 
-## 10. Architecture decisions
+## 10. Open issues
 
-- The decisions of this project are in [ADL.md](ADL.md).
+- **DESIGN-OI-01** — The hardware of the target host is not known.
+- **DESIGN-OI-02** — Known limit: `hostops` refuses the mount source `/` if `/run` is not a separate mount of the
+  host. Then the host scan fails with "not granted", and the summary names the host as a failed target. The image
+  scans and the fixes still work.
+- **DESIGN-OI-03** — Known limit: The agent has web tools. A prompt injection in a CVE text could make it send data of
+  the request to a web site: the package versions and the exposure of the host.
+- **DESIGN-OI-04** — Known limit: The grant of `containers.run` can run any code of the Trivy image with its mounts:
+  the root file system of the host (read-only) and the Trivy cache.
 
-## 11. Open issues
-
-- Known limits:
-  - `hostops` refuses the mount source `/` if `/run` is not a separate mount of the host. Then the host scan fails
-    with "not granted", and the summary names the host as a failed target. The image scans and the fixes still work.
-  - The agent has web tools. A prompt injection in a CVE text could make it send data of the request to a web site:
-    the package versions and the exposure of the host.
-  - The grant of `containers.run` can run any code of the Trivy image with its mounts: the root file system of the
-    host (read-only) and the Trivy cache.
-
-## 12. Default values
+## 11. Default values
 
 | Name | Default | Unit | Configuration key | Meaning |
 | --- | --- | --- | --- | --- |
