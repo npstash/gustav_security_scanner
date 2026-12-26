@@ -1,6 +1,6 @@
 # Product Requirements Document (PRD) — gustav_security_scanner
 
-**SDD template version:** 2
+**SDD template version:** 2/Service
 
 ## Terms
 
