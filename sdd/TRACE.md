@@ -41,24 +41,7 @@ None.
 | DESIGN 6.1: States of a fix | Scanner service | Fix posts | `src/gustav_security_scanner/fixposts.py` |
 | DESIGN 6.1: States of a fix | Scanner service | Mattermost poster | `src/gustav_security_scanner/mattermost.py` |
 | DESIGN 6.1: Approval listener | Scanner service | Approval listener | `src/gustav_security_scanner/approvals.py` |
-| DESIGN 6.2 | Scanner service | Command line | `src/gustav_security_scanner/cli.py` |
-| DESIGN 6.2 | Scanner service | Scheduler | `src/gustav_security_scanner/service.py` |
-| DESIGN 6.2 | Scanner service | Fix worker | `src/gustav_security_scanner/service.py` |
-| DESIGN 6.2 | Scanner service | Approval listener | `src/gustav_security_scanner/approvals.py` |
-| DESIGN 6.2 | Scanner service | Pipeline | `src/gustav_security_scanner/pipeline.py` |
-| DESIGN 6.2 | Scanner service | Inventory | `src/gustav_security_scanner/inventory.py` |
-| DESIGN 6.2 | Scanner service | Trivy runner | `src/gustav_security_scanner/trivy.py` |
-| DESIGN 6.2 | Scanner service | Exposure reader | `src/gustav_security_scanner/exposure.py` |
-| DESIGN 6.2 | Scanner service | Upstream checker | `src/gustav_security_scanner/upstream.py` |
-| DESIGN 6.2 | Scanner service | Registry client | `src/gustav_security_scanner/registry.py` |
-| DESIGN 6.2 | Scanner service | Candidate rules | `src/gustav_security_scanner/candidates.py` |
-| DESIGN 6.2 | Scanner service | Planner client | `src/gustav_security_scanner/planner.py` |
-| DESIGN 6.2 | Scanner service | Fix posts | `src/gustav_security_scanner/fixposts.py` |
-| DESIGN 6.2 | Scanner service | Mattermost poster | `src/gustav_security_scanner/mattermost.py` |
-| DESIGN 6.2 | Scanner service | Executor | `src/gustav_security_scanner/executor.py` |
-| DESIGN 6.2 | Scanner service | Host access | `src/gustav_security_scanner/host.py` |
-| DESIGN 6.2 | Scanner service | Host access | `src/gustav_security_scanner/hostops.py` |
-| DESIGN 6.2 | Scanner service | State store | `src/gustav_security_scanner/store.py` |
+| DESIGN 6.2 | Scanner service | — | — |
 | DESIGN 8.1 | Scanner service | Command line | `src/gustav_security_scanner/config.py` |
 | DESIGN 8.2 | Scanner service | Command line | `src/gustav_security_scanner/cli.py` |
 | DESIGN 8.2 | Scanner service | Command line | `src/gustav_security_scanner/config.py` |
