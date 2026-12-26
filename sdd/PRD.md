@@ -43,6 +43,8 @@
 
 - **D-01** — Find and fix the vulnerabilities of the host and of the image of each container.
 - **D-02** — Run only the low-impact fixes without a person. A person approves each other fix.
+- **D-03** — A fault in the service container must not give access to the host.
+- **D-04** — Each fix is traceable to the person who approved it.
 
 ## 7. Constraints
 
@@ -54,6 +56,8 @@
 - **C-06** — Use the agent only through the Agent Broker. Give the agent only web tools.
 - **C-07** — Get each secret only from the credential store of maya-creds. The container has no vault.
 - **C-08** — Keep each value of a host out of the project. The deployment project of the host gives the configuration.
+- **C-09** — The service publishes no port. Only the containers of its Docker networks reach it. These containers are
+  trusted: the service has no TLS and no login, and it takes the name of the person who approves from Mattermost.
 
 ## 8. Open issues
 

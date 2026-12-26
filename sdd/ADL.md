@@ -164,3 +164,6 @@
 - 20261221-02 Nestor e6d34e76fdd0 The planner reaches the Agent Broker by its container name with plain HTTP and no certificate; this replaces 20261128-01
 - 20261222-01 Nestor 5c0238836371 The exposure check reads the dynamic configuration file of Traefik through hostops; Caddy is not supported
 - 20261222-02 Nestor 3463b2b3da8f The service uses maya-creds in place of maya-auth: the wheel maya-creds, the import maya_creds, the credential daemon maya-creds-vaultkeeper-daemon and its grants files; no old name is accepted
+- 20261226-01 Nestor bdec20fae2af A fault in the service container must not give access to the host
+- 20261226-02 Nestor bdec20fae2af Each fix is traceable to the person who approved it
+- 20261226-03 Nestor bdec20fae2af The service publishes no port; only the containers of its Docker networks reach it, and they are trusted: the service has no TLS and no login, and it takes the name of the person who approves from Mattermost
