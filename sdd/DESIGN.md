@@ -4,27 +4,13 @@
 
 ## Terms
 
-- **Agent:** The AI agent that the Agent Broker runs for the service. It rates the candidates.
-- **Automatic fix:** A fix that runs without an approval.
-- **Candidate:** A possible fix that the rules of the service make from the findings.
-- **Deployment project:** The project that deploys the service to one host. It holds the configuration of the service for that host.
-- **Dry run:** A run in which each fix goes through all states and runs no command. A dry fix is a fix of a dry run.
 - **Exposure:** How a target is reachable: the public host names of the reverse proxy and the published ports.
-- **Finding:** One vulnerability of one package version in one target.
-- **Fix:** An action that removes findings from one target or more, e.g. an upgrade of packages. A fix has a kind, a risk and an impact.
-- **Impact:** What a fix does to the services of the host: low, medium or high.
 - **Key:** The value that identifies a fix across the runs. The same fix in two runs has the same key.
-- **Kind:** The type of a fix. Each kind has a fixed command template in the service.
 - **Local image:** A target without a digest reference of its repository.
-- **Manual fix:** A fix with no command. Its post gives the exact steps for a person.
 - **Nextcloud AIO image:** An image whose reference starts with the setting `docker.aio_image_prefix`.
 - **Patch tag:** The newest tag of the same form as the tag of an image that changes only the last number.
-- **Plan:** The checked reply of the agent for the candidates of a run, with one entry for each candidate.
 - **Rebuilt tag:** The tag of an image, when the registry has another digest for it.
 - **Registry image:** A target with a digest reference of its repository.
-- **Risk:** How likely a compromise is without the fix: low, high or critical.
-- **Run:** One scan of all targets, with its plan, its reports and its automatic fixes.
-- **Target:** One thing that the service scans: the host, or one image that a container uses.
 - **Vendored package:** A copy of a package inside another package.
 - **Venv seed package:** One of the packages `pip`, `setuptools` and `wheel`.
 
@@ -36,10 +22,12 @@
 - **DC-02** — `containers.run` of `hostops` refuses a mount source that a container can write. Thus the service
   container does not mount the Trivy cache.
 
-### 1.2 Constraint map
+### 1.2 PRD map
 
-| Constraint | DESIGN items |
+| Entry | DESIGN items |
 | --- | --- |
+| D-01 | 4, 6.1, KF-01, KF-02 |
+| D-02 | 6.1, KF-03 |
 | C-01 | 4, 6.1, KF-05 |
 | C-02 | 3, 4, 6.1, 8.7, 9.2 |
 | C-03 | 6.1, 8.6 |
@@ -1027,6 +1015,7 @@ The service container runs the image `ghcr.io/npstash/gustav_security_scanner:<v
 - The container and the Compose project have the name `gustav_security_scanner`. It restarts unless it is stopped.
 - It runs as `HOST_UID:HOST_GID` of `.env`, with the limits of DC-01. It has no
   Docker socket and no port on the host. It is in the Docker network `gustav` of the gustav services.
+- Its image has no Docker CLI.
 - It stops within `STOP_GRACE_S` (20 s).
 - The `compose.override.yaml` of the host mounts `/run/gustav` read-only and adds the Docker network of Mattermost.
 
