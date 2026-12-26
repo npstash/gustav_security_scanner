@@ -2,6 +2,23 @@
 
 **SDD template version:** 2
 
+## Terms
+
+- **Agent:** The AI agent that the Agent Broker runs for the service. It rates the candidates.
+- **Automatic fix:** A fix that runs without an approval.
+- **Candidate:** A possible fix that the rules of the service make from the findings.
+- **Deployment project:** The project that deploys the service to one host. It holds the configuration of the service for that host.
+- **Dry run:** A run in which each fix goes through all states and runs no command. A dry fix is a fix of a dry run.
+- **Finding:** One vulnerability of one package version in one target.
+- **Fix:** An action that removes findings from one target or more, e.g. an upgrade of packages. A fix has a kind, a risk and an impact.
+- **Impact:** What a fix does to the services of the host: low, medium or high.
+- **Kind:** The type of a fix. Each kind has a fixed command template in the service.
+- **Manual fix:** A fix with no command. Its post gives the exact steps for a person.
+- **Plan:** The checked reply of the agent for the candidates of a run, with one entry for each candidate.
+- **Risk:** How likely a compromise is without the fix: low, high or critical.
+- **Run:** One scan of all targets, with its plan, its reports and its automatic fixes.
+- **Target:** One thing that the service scans: the host, or one image that a container uses.
+
 ## 1. Goal and context
 
 - **Vision:** gustav_security_scanner finds and fixes the vulnerabilities of a Docker host.
