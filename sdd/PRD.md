@@ -20,7 +20,7 @@
 ### Out of scope (non-goals)
 
 - A reboot of the host. The post of the fix gives it as a manual step.
-- The steps of a manual fix. The post gives the exact steps to a person or to a coding agent.
+- The steps of a manual fix. The post gives the exact steps.
 
 ## 6. Drivers
 

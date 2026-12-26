@@ -729,14 +729,18 @@ sequenceDiagram
     participant C as Credential daemon of maya-creds
     O->>P: command
     P->>P: read the configuration
-    P->>L: open the log file
-    P->>C: preload of each secret of credentials.secrets
-    C-->>P: secrets
-    alt the configuration is not valid, or a secret is missing
+    alt the configuration is not valid
         P-->>O: start failed, exit code 1
     else
-        P->>P: do the command
-        P->>L: log lines
+        P->>L: open the log file
+        P->>C: preload of each secret of credentials.secrets
+        alt a secret is missing
+            P-->>O: start failed, exit code 1
+        else
+            C-->>P: secrets
+            P->>P: do the command
+            P->>L: log lines
+        end
     end
 ```
 
@@ -985,7 +989,7 @@ The service container runs the image `ghcr.io/npstash/gustav_security_scanner:<v
 `compose.yaml`:
 
 - The container and the Compose project have the name `gustav_security_scanner`. It restarts unless it is stopped.
-- It runs as `HOST_UID:HOST_GID` of `.env`, with a read-only root file system and `no-new-privileges` (DC-01). It has no
+- It runs as `HOST_UID:HOST_GID` of `.env`, with the limits of DC-01. It has no
   Docker socket and no port on the host. It is in the Docker network `gustav` of the gustav services.
 - It stops within `STOP_GRACE_S` (20 s).
 - The `compose.override.yaml` of the host mounts `/run/gustav` read-only and adds the Docker network of Mattermost.
