@@ -12,7 +12,7 @@ deployment project sets the time of the daily scan. By default, there is no dail
 
 - Design, the steps of a run and the posts: [sdd/DESIGN.md](sdd/DESIGN.md)
 - Risk, impact and fix kinds: [sdd/DESIGN.md, section 6.1](sdd/DESIGN.md#risk-and-impact)
-- States of a fix and its posts: [sdd/DESIGN.md, section 7.3](sdd/DESIGN.md#73-states-of-a-fix)
+- States of a fix and its posts: [sdd/DESIGN.md, section 6.1](sdd/DESIGN.md#states-of-a-fix)
 - Configuration keys and secrets: [sdd/DESIGN.md, section 8.1](sdd/DESIGN.md#81-configuration)
 - Folders, mounts and deployment: [sdd/DESIGN.md, section 9](sdd/DESIGN.md#9-deployment)
 
