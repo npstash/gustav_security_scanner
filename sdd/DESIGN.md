@@ -1084,8 +1084,8 @@ It measures the line coverage of `src/` and writes the detailed report into `.lo
 
 - **DESIGN-OI-01** — The hardware of the target host is not known.
 - **DESIGN-OI-02** — [#14](https://github.com/npstash/gustav_security_scanner/issues/14): the design of the scan
-  container needs an update. The grant of `containers.run` names the Trivy image by its digest. The default of
-  `trivy.hidden_paths` hides the home folders and the runtime folders of the host.
+  container needs an update. It lacks a digest of the Trivy image in the grant of `containers.run`. It lacks a
+  default of `trivy.hidden_paths` that hides the home folders and the runtime folders of the host.
 
 ## 11. Default values
 
