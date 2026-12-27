@@ -121,9 +121,9 @@ class LocalImage:
 class DeploymentSettings:
     """The deployment project of the host. The manual steps use it."""
 
-    workspace_folder: str  # the deployment project in the workspace, e.g. projects/deployment_nuc15
+    workspace_folder: str  # the deployment project in the workspace, e.g. projects/deployment_<host>
     host_clone: str  # the clone on the host, e.g. /home/<user>/repos/deployment_<host>
-    host_name: str  # the name of the host in the steps, e.g. nuc15
+    host_name: str  # the name of the host in the steps
     local_images: dict[str, LocalImage]  # the image repository, e.g. gustav_agent_broker
 
 
