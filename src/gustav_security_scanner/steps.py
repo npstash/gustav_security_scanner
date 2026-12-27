@@ -168,7 +168,7 @@ def library_tail(target: Target, local: LocalImage, d: DeploymentSettings) -> tu
 def vendored_steps(findings: list[Finding], where: str, source: str) -> tuple[str, ...]:
     """The packages that an SBOM lists: copies inside another package. A pin does not change them.
 
-    ``where`` is e.g. "in the image" or "on nuc". ``source`` is e.g. "the image" or "the venv".
+    ``where`` is e.g. "in the image" or "on the host". ``source`` is e.g. "the image" or "the venv".
     """
     return (f"The packages {_bumps(findings)} are copies inside another package: an SBOM {where} lists them, e.g. "
             f"`pip/_vendor/bom.cdx.json` of pip. A pin does not change them. Only a new release of that package fixes "
@@ -363,7 +363,7 @@ def host_library_steps(findings: list[Finding], d: DeploymentSettings) -> tuple[
 
 
 def host_library_summary(host: str, findings: list[Finding]) -> str:
-    """The summary of a library fix of the host, from the fixed versions, e.g. "Raise pip to 26.2.0 on nuc"."""
+    """The summary of a library fix of the host, from the fixed versions, e.g. "Raise pip to 26.2.0 on the host"."""
     own = bumps([f for f in findings if not f.vendored])
     vendored = [f for f in findings if f.vendored]
     parts = [f"raise {_join([f'{b.package} to {b.fixed}' for b in own])}"] if own else []

@@ -7,7 +7,7 @@ after an approval in Mattermost.
 Each fix has one post in the Mattermost channel. An approver can click **Approve**, **Mark done** for a manual fix,
 **Ignore** and **Unignore**. Risk and impact have a colour mark, because Mattermost cannot colour words.
 
-The files of a host are in its deployment project, e.g. `projects/deployment_nuc15/gustav_security_scanner/`. The
+The files of a host are in its deployment project, e.g. `projects/deployment_<host>/gustav_security_scanner/`. The
 deployment project sets the time of the daily scan. By default, there is no daily scan.
 
 - Design, the steps of a run and the posts: [sdd/DESIGN.md](sdd/DESIGN.md)
