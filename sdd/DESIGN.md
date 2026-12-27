@@ -580,6 +580,9 @@ Only `scan --dry-run` makes a dry run. The configuration has no setting for it.
   with "not granted", and the summary names the host as a failed target. The image scans and the fixes still work.
 - The agent has web tools. A prompt injection in a CVE text could make it send data of the request to a web site:
   the package versions and the exposure of the host.
+- The approval listener takes the user name from the request body and does not prove the person: the token of
+  the fix and the list `approvers` are its only checks. `hostops` does not check an approval, so the grants of the
+  service allow a fix without an approval if the service itself is at fault.
 
 ### 6.2 Component interfaces
 
@@ -1080,6 +1083,9 @@ It measures the line coverage of `src/` and writes the detailed report into `.lo
 ## 10. Open issues
 
 - **DESIGN-OI-01** — The hardware of the target host is not known.
+- **DESIGN-OI-02** — [#14](https://github.com/npstash/gustav_security_scanner/issues/14): the design of the scan
+  container needs an update. The grant of `containers.run` names the Trivy image by its digest. The default of
+  `trivy.hidden_paths` hides the home folders and the runtime folders of the host.
 
 ## 11. Default values
 
