@@ -3,9 +3,9 @@ requires = ["setuptools>=69"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "gustav-security-scanner"
-version = "0.0.7"
-description = "The security scanner of a Docker host."
+name = "maya-cve-scanner"
+version = "0.0.8"
+description = "The vulnerability scanner of a Docker host."
 requires-python = ">=3.12"
 # The pins are in requirements.txt.
 

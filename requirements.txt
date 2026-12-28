@@ -1,8 +1,6 @@
-# Pinned runtime dependencies. The wheels of maya-creds, of the client of the Agent Broker and of the client of hostops
-# come from their GitHub releases.
+# Pinned runtime dependencies. The wheels of maya-creds and of the client of hostops come from their GitHub releases.
 maya-creds @ https://github.com/npstash/maya-creds/releases/download/maya-creds-v0.0.6/maya_creds-0.0.6-py3-none-any.whl
-gustav-agent-broker-client @ https://github.com/npstash/gustav_agent_broker/releases/download/gustav-agent-broker-client-v0.1.2/gustav_agent_broker_client-0.1.2-py3-none-any.whl
-gustav-hostops-client @ https://github.com/npstash/gustav_hostops/releases/download/gustav-hostops-client-v0.0.2/gustav_hostops_client-0.0.2-py3-none-any.whl
+maya-hostops-client @ https://github.com/npstash/maya_hostops/releases/download/maya-hostops-client-v0.0.3/maya_hostops_client-0.0.3-py3-none-any.whl
 PyYAML==6.0.3
 # packaging compares the versions of library packages.
 packaging==26.3

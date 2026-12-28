@@ -3,21 +3,17 @@ from __future__ import annotations
 
 import os
 import re
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 
 import yaml
 
-from .jsonutil import as_bool, as_dict, as_int, as_str, opt_str, str_list
+from .jsonutil import as_dict, as_int, as_str, opt_str, str_list
 
-APP_FOLDER = Path("gustav_security_scanner")
+APP_FOLDER = Path("maya_cve_scanner")
 CONFIG_FILE = "config.yaml"
-HOSTOPS_SOCKET = "/run/gustav/hostops.sock"  # the default of docker.hostops
-PLANNER_URL = "http://gustav_agent_broker:38443"  # the default of planner.url: the broker in the network gustav
-TRAEFIK_CONTAINER = "traefik"  # the default of exposure.traefik_container
-TRAEFIK_ROUTES = "/home/traefik/.config/traefik/dynamic.yaml"  # the default of exposure.traefik_routes
-BROKER_USERNAME = "broker_username"  # the name of the login of the Agent Broker in credentials.secrets
-BROKER_PASSWORD = "broker_password"
+REBOOT_TIME = "03:00"  # the default of reboot_time
+HOSTOPS_SOCKET = "/run/maya/hostops.sock"  # the default of docker.hostops
 
 
 class ConfigError(ValueError):
@@ -47,7 +43,7 @@ class Folders:
             data=xdg("XDG_DATA_HOME", ".local/share"),
             state=xdg("XDG_STATE_HOME", ".local/state"),
             cache=cache,
-            trivy_cache=env.get("GUSTAV_SECURITY_SCANNER_TRIVY_CACHE_DIR", f"{cache}-trivy"),
+            trivy_cache=env.get("MAYA_CVE_SCANNER_TRIVY_CACHE_DIR", f"{cache}-trivy"),
         )
 
 
@@ -56,38 +52,6 @@ class TrivySettings:
     image: str
     timeout: str
     hidden_paths: tuple[str, ...]
-
-
-@dataclass(frozen=True)
-class PlannerAgent:
-    """The settings of one agent of the broker for the planner."""
-
-    tools: tuple[str, ...]  # the only tools of a session, by the tool names of the agent
-    effort: str | None  # an effort of GET /efforts of the agent; None: the default of the agent
-
-
-@dataclass(frozen=True)
-class PlannerSettings:
-    """The planner agent through the Agent Broker. agent, model, effort and allow_tools are the chosen model."""
-
-    url: str  # e.g. http://gustav_agent_broker:38443
-    agent: str  # the agent of the broker, e.g. claude
-    model: str  # a model ID of GET /models of the agent
-    models: tuple[str, ...]  # the models that the scanner can use: agent:model
-    agents: dict[str, PlannerAgent]
-    effort: str | None
-    allow_tools: tuple[str, ...]
-    workspace: str  # the workspace of the sessions at the agent
-    batch: int  # candidates in one request
-    timeout_seconds: int
-
-    def choose(self, spec: str) -> PlannerSettings:
-        """The settings with another model of `models` (agent:model). Raise ConfigError for another value."""
-        agent, _, model = spec.partition(":")
-        if spec not in self.models or agent not in self.agents or not model:
-            raise ConfigError(f"planner: {spec} is not in planner.models ({', '.join(self.models)})")
-        choice = self.agents[agent]
-        return replace(self, agent=agent, model=model, effort=choice.effort, allow_tools=choice.tools)
 
 
 @dataclass(frozen=True)
@@ -110,10 +74,10 @@ class DockerSettings:
 
 @dataclass(frozen=True)
 class LocalImage:
-    """A local image: the folder of its project in the workspace and its folder in the deployment project."""
+    """An own image: the folder of its project in the workspace and its folder in the deployment project."""
 
-    project_folder: str  # e.g. projects/gustav/gustav_agent_broker
-    deploy_folder: str  # e.g. gustav_agent_broker
+    project_folder: str  # e.g. projects/<group>/<project>
+    deploy_folder: str  # e.g. <project>
     dockerfile: str = "Dockerfile"  # the Dockerfile in the project folder, e.g. components/broker_service/Dockerfile
 
 
@@ -124,13 +88,7 @@ class DeploymentSettings:
     workspace_folder: str  # the deployment project in the workspace, e.g. projects/deployment_<host>
     host_clone: str  # the clone on the host, e.g. /home/<user>/repos/deployment_<host>
     host_name: str  # the name of the host in the steps
-    local_images: dict[str, LocalImage]  # the image repository, e.g. gustav_agent_broker
-
-
-@dataclass(frozen=True)
-class ExposureSettings:
-    traefik_container: str  # the container of the reverse proxy Traefik; empty: no reverse proxy
-    traefik_routes: str  # the path of the dynamic configuration file of Traefik in that container
+    local_images: dict[str, LocalImage]  # by the last part of the image repository
 
 
 @dataclass(frozen=True)
@@ -154,12 +112,13 @@ class Credentials:
 
     vault: str
     socket: str  # the socket of the credential daemon; empty: no credential daemon
-    secrets: dict[str, SecretRef]  # by the name of the secret, e.g. broker_username
+    secrets: dict[str, SecretRef]  # by the name of the secret, e.g. mattermost_token
 
 
 @dataclass(frozen=True)
 class Settings:
     schedule: tuple[int, int] | None  # hour, minute in the local time of the host; None: no daily scan
+    reboot_time: tuple[int, int]  # hour, minute in the local time of the host: the time of a scheduled reboot
     dry_run: bool  # only from scan --dry-run: the run makes dry fixes, which run no command
     approvers: tuple[str, ...]  # the Mattermost user names that can approve
     listen_host: str
@@ -167,10 +126,8 @@ class Settings:
     log_level: str
     mattermost: MattermostSettings
     trivy: TrivySettings
-    planner: PlannerSettings
     docker: DockerSettings
     deployment: DeploymentSettings
-    exposure: ExposureSettings
     credentials: Credentials
     limits: LimitSettings = LimitSettings(approve=20, manual=20)
 
@@ -178,6 +135,13 @@ class Settings:
 _TIME = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 _PATH = re.compile(r"^/[A-Za-z0-9._/-]*$")
 _CHANNEL = re.compile(r"^[a-z0-9_-]+:[a-z0-9_-]+$")
+
+
+def _time(value: str, where: str) -> tuple[int, int]:
+    match = _TIME.match(value)
+    if match is None:
+        raise ConfigError(f"{where}: expected HH:MM")
+    return int(match.group(1)), int(match.group(2))
 
 
 def _mention(value: str) -> str:
@@ -213,16 +177,11 @@ def parse(raw: object) -> Settings:
     try:
         root = as_dict(raw, "config")
         schedule = as_str(root.get("schedule", "off"), "schedule")
-        match = _TIME.match(schedule)
-        if match is None and schedule != "off":
-            raise ConfigError("schedule: expected HH:MM or off")
         listen = as_dict(root.get("listen", {}), "listen")
         mm = as_dict(root.get("mattermost"), "mattermost")
         trivy = as_dict(root.get("trivy"), "trivy")
-        pl = as_dict(root.get("planner"), "planner")
         docker = as_dict(root.get("docker", {}), "docker")
         deployment = as_dict(root.get("deployment"), "deployment")
-        exposure = as_dict(root.get("exposure", {}), "exposure")
         local_images: dict[str, LocalImage] = {}
         for name, raw_image in as_dict(deployment.get("local_images", {}), "deployment.local_images").items():
             image = as_dict(raw_image, f"deployment.local_images.{name}")
@@ -231,13 +190,6 @@ def parse(raw: object) -> Settings:
                 deploy_folder=as_str(image.get("deploy_folder"), f"deployment.local_images.{name}.deploy_folder"),
                 dockerfile=as_str(image.get("dockerfile", "Dockerfile"), f"deployment.local_images.{name}.dockerfile"),
             )
-        agents: dict[str, PlannerAgent] = {}
-        for agent_name, raw_agent in as_dict(pl.get("agents"), "planner.agents").items():
-            item = as_dict(raw_agent, f"planner.agents.{agent_name}")
-            effort = item.get("effort")
-            agents[agent_name] = PlannerAgent(
-                tools=tuple(str_list(item.get("tools", []), f"planner.agents.{agent_name}.tools")),
-                effort=as_str(effort, f"planner.agents.{agent_name}.effort") if effort is not None else None)
         hidden = tuple(str_list(trivy.get("hidden_paths", []), "trivy.hidden_paths"))
         for path in hidden:
             if not _PATH.match(path) or path == "/":
@@ -247,14 +199,12 @@ def parse(raw: object) -> Settings:
                                manual=as_int(raw_limits.get("manual", 20), "limits.manual"))
         if limits.approve < 1 or limits.manual < 1:
             raise ConfigError("limits: give at least 1")
-        for removed in ("apply_fixes", "dry_run"):
-            if removed in root:
-                raise ConfigError(f"{removed}: not a setting any more; a dry run is only scan --dry-run")
         approvers = tuple(str_list(root.get("approvers"), "approvers"))
         if not approvers:
             raise ConfigError("approvers: give at least one Mattermost user name")
         settings = Settings(
-            schedule=(int(match.group(1)), int(match.group(2))) if match is not None else None,
+            schedule=_time(value=schedule, where="schedule") if schedule != "off" else None,
+            reboot_time=_time(value=as_str(root.get("reboot_time", REBOOT_TIME), "reboot_time"), where="reboot_time"),
             dry_run=False,
             approvers=approvers,
             listen_host=as_str(listen.get("host", "0.0.0.0"), "listen.host"),
@@ -273,15 +223,6 @@ def parse(raw: object) -> Settings:
                 timeout=as_str(trivy.get("timeout", "30m"), "trivy.timeout"),
                 hidden_paths=hidden,
             ),
-            planner=PlannerSettings(
-                url=as_str(pl.get("url", PLANNER_URL), "planner.url"),
-                agent="", model="", effort=None, allow_tools=(),
-                models=tuple(str_list(pl.get("models"), "planner.models")),
-                agents=agents,
-                workspace=as_str(pl.get("workspace", "gustav_security_scanner"), "planner.workspace"),
-                batch=as_int(pl.get("batch", 5), "planner.batch"),
-                timeout_seconds=as_int(pl.get("timeout_seconds", 1800), "planner.timeout_seconds"),
-            ),
             docker=DockerSettings(
                 aio_mastercontainer=as_str(docker.get("aio_mastercontainer", "nextcloud-aio-mastercontainer"),
                                            "docker.aio_mastercontainer"),
@@ -295,19 +236,11 @@ def parse(raw: object) -> Settings:
                 host_name=as_str(deployment.get("host_name", "the host"), "deployment.host_name"),
                 local_images=local_images,
             ),
-            exposure=ExposureSettings(
-                traefik_container=as_str(value=exposure.get("traefik_container", TRAEFIK_CONTAINER),
-                                         where="exposure.traefik_container"),
-                traefik_routes=as_str(value=exposure.get("traefik_routes", TRAEFIK_ROUTES),
-                                      where="exposure.traefik_routes"),
-            ),
             credentials=_credentials(as_dict(root.get("credentials"), "credentials")),
             limits=limits,
         )
     except ValueError as exc:
         raise ConfigError(str(exc)) from exc
-    default = as_str(pl.get("model"), "planner.model")
-    settings = replace(settings, planner=settings.planner.choose(default))
     if not _PATH.match(settings.docker.hostops):
         raise ConfigError(f"docker.hostops: give the absolute path of the hostops socket, not "
                           f"{settings.docker.hostops!r}; the service has no Docker CLI")
@@ -315,9 +248,8 @@ def parse(raw: object) -> Settings:
         raise ConfigError(f"deployment: not a valid absolute path: {settings.deployment.host_clone!r}")
     if settings.credentials.socket and not _PATH.match(settings.credentials.socket):
         raise ConfigError(f"credentials.socket: give an absolute path, not {settings.credentials.socket!r}")
-    for name in (settings.mattermost.token_secret, BROKER_USERNAME, BROKER_PASSWORD):
-        if name not in settings.credentials.secrets:
-            raise ConfigError(f"credentials.secrets: the secret {name} is missing")
+    if settings.mattermost.token_secret not in settings.credentials.secrets:
+        raise ConfigError(f"credentials.secrets: the secret {settings.mattermost.token_secret} is missing")
     if not _DIGEST.search(settings.trivy.image):
         raise ConfigError("trivy.image: pin the image with its digest, e.g. aquasec/trivy:0.76.2@sha256:...")
     return settings

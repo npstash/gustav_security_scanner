@@ -1,9 +1,10 @@
-"""One run: scan, collect, plan, classify, report, run the automatic fixes, ask for the approvals."""
+"""One run: scan, solve, report, run the automatic fixes, ask for the approvals. The run of one fix."""
 from __future__ import annotations
 
 import logging
 import os
 import platform
+import re
 import secrets
 import shutil
 import threading
@@ -13,45 +14,48 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from .candidates import build, covers
 from .config import Folders, Settings
-from .executor import Executor, FixError
+from .executor import Executor
 from .fixposts import FixPosts
 from .host import HostAccess
+from .images import is_own
 from .inventory import InventoryError, collect
 from .lock import HostLock
-from .exposure import annotate
-from .mattermost import Poster, Summary, by_severity, commands_reply, output_reply, stamp, summary_message
-from .models import (ActionStatus, Candidate, Finding, FixAction, FixKind, Impact, Risk, ScanMethod, Target,
-                     TargetKind)
-from .planner import Plan, PlannedFix, Planner
+from .mattermost import Summary, by_severity, commands_reply, output_reply, stamp, summary_message
+from .models import (ActionStatus, Candidate, Finding, FixAction, Impact, RebootChoice, Risk, ScanMethod,
+                     Target, TargetKind, finding_key)
+from .reboots import Reboots
 from .registry import Registry
+from .solvers import SOLVERS, Facts, FixError, Solver, find, solve
 from .store import Store
 from .trivy import TrivyScanner
 from .upstream import BaseImageCheck, BaseImageChecker, ImageUpdate, UpstreamChecker
 
 log = logging.getLogger(__name__)
-QUEUED = (ActionStatus.APPROVED, ActionStatus.RUNNING)  # a new run does not touch these
-# A done fix of these kinds is not proposed again with the same key.
-REPEAT_AFTER_DONE = (FixKind.PULL_RECREATE, FixKind.REMOVE_OLD_KERNELS)
+# A new run does not touch a fix in these states.
+QUEUED = (ActionStatus.APPROVED, ActionStatus.RUNNING, ActionStatus.REBOOT_WAITING, ActionStatus.REBOOTING)
 
 
 class Pipeline:
-    def __init__(self, host: HostAccess, settings: Settings, folders: Folders, store: Store, poster: Poster,
-                 planner: Planner, executor: Executor, lock: HostLock, registry: Registry,
-                 running_kernel: Callable[[], str] = platform.release) -> None:
-        """``running_kernel`` gives the release of the host kernel: a container shares the kernel of the host."""
+    def __init__(self, host: HostAccess, settings: Settings, folders: Folders, store: Store, fix_posts: FixPosts,
+                 executor: Executor, lock: HostLock, order: threading.Lock, registry: Registry, reboots: Reboots,
+                 solvers: tuple[Solver, ...] = SOLVERS, running_kernel: Callable[[], str] = platform.release) -> None:
+        """``running_kernel`` gives the release of the host kernel: a container shares the kernel of the host.
+
+        ``order`` is the lock of the fix posts: the approvals hold it until the post of a fix says Queued.
+        """
         self._running_kernel = running_kernel
         self._host = host
         self._settings = settings
         self._folders = folders
         self._store = store
-        self.fix_posts = FixPosts(store, poster, settings.mattermost.callback_url)
-        self._planner = planner
+        self.fix_posts = fix_posts
         self._executor = executor
         self._lock = lock
         self._registry = registry
-        self.posts = threading.Lock()  # the Approvals hold it until the post of a fix says Queued
+        self._reboots = reboots
+        self._solvers = solvers
+        self.posts = order
 
     def _clear_dry(self) -> None:
         """Before a normal run: delete the dry fixes, their posts and the dry runs."""
@@ -63,7 +67,7 @@ class Pipeline:
             log.info("deleted %d posts of dry runs", len(posts))
 
     def run(self) -> str:
-        """One scan: collect, select, plan, count, close, report, and run the automatic fixes.
+        """One scan: collect, solve, select, count, close, report, and run the automatic fixes.
 
         A dry run makes dry fixes; a normal run first deletes the dry fixes.
         """
@@ -76,16 +80,16 @@ class Pipeline:
             self._store.start_run(run_id, dry)
             log.info("run %s starts%s", run_id, " (dry run)" if dry else "")
             scan = self._collect(run_id)
-        candidates = build(scan.targets, scan.findings, self._settings, scan.updates, self._running_kernel(),
-                           scan.bases)
+        solution = solve(facts=Facts(targets=scan.targets, settings=self._settings, updates=scan.updates,
+                                     bases=scan.bases, running_kernel=self._running_kernel()),
+                         findings=scan.findings, solvers=self._solvers)
         summary = Summary(run_id=run_id, dry_run=dry, scanned=len(scan.scanned),
                           failed=[f.split(":", 1)[0] for f in scan.failed])
-        summary.waiting_upstream = sum(1 for c in candidates if c.kind is FixKind.WAITING)
-        fixes = [c for c in candidates if c.kind is not FixKind.WAITING]
-        fresh, still_open = self._select(fixes, dry, summary)
-        actions = self._limit(self._plan(run_id, fresh, scan, dry), still_open, summary)
+        summary.waiting_upstream = len(solution.waiting)
+        fresh, still_open = self._select(solution.candidates, dry, summary)
+        actions = self._limit(self._actions(run_id, fresh, scan.targets, dry), still_open, summary)
         self._count(summary, run_id, actions, still_open, previous)
-        found = {(c.kind, t) for c in fixes for t in c.target_ids}
+        found = {(c.solver, t) for c in solution.candidates for t in c.target_ids}
         # Without the inventory (None), the run does not know which targets are gone.
         unscanned: set[str] | None = (None if any(f.startswith("inventory:") for f in scan.failed)
                                       else {t.id for t in scan.targets} - set(scan.scanned))
@@ -100,17 +104,16 @@ class Pipeline:
         return run_id
 
     def _collect(self, run_id: str) -> Scan:
-        """Scan the targets, add their exposure, and check the registries."""
+        """Scan the targets, and check the registries."""
         targets, findings, failed, scanned = self._scan(run_id)
-        targets = annotate(targets, self._host, self._settings.exposure)
         return Scan(targets, findings, failed, scanned, self._upstream(targets, findings),
                     self._base_images(targets, findings))
 
     def _select(self, candidates: list[Candidate], dry: bool,
                 summary: Summary) -> tuple[list[Candidate], list[FixAction]]:
-        """The new candidates to plan, and the open fixes of earlier runs that this run finds again.
+        """The new candidates, and the open fixes of earlier runs that this run finds again.
 
-        An ignored fix, an approved or running fix, and a done fix of a kind that is not repeated get nothing.
+        An ignored fix, an approved or running fix, and a done fix that its solver does not repeat get nothing.
         An open fix keeps its post.
         """
         fresh: list[Candidate] = []
@@ -120,7 +123,7 @@ class Pipeline:
             if last is not None and last.status is ActionStatus.IGNORED:
                 summary.ignored += 1
                 continue
-            if last is not None and _settled(last, candidate.kind):
+            if last is not None and self._settled(last):
                 continue
             waiting = self._store.open_by_key(candidate.key, dry)
             if waiting is not None and waiting.post_id:
@@ -129,14 +132,10 @@ class Pipeline:
                 fresh.append(candidate)
         return fresh, still_open
 
-    def _plan(self, run_id: str, fresh: list[Candidate], scan: Scan, dry: bool) -> list[FixAction]:
-        results = self._folders.data / "results" / run_id
-        plan: Plan = self._planner.plan(run_id, fresh, scan.targets, scan.findings, results)
-        for note in plan.notes:
-            log.warning("planner: %s", note)
-        for change in agent_changes(plan):
-            log.info("agent: %s", change)
-        return self._actions(run_id, plan, scan.targets, dry)
+    def _settled(self, last: FixAction) -> bool:
+        """True if an earlier fix with the same key needs no new fix: it is not over yet, or it is done for good."""
+        return last.status in QUEUED or (
+            last.status is ActionStatus.DONE and find(name=last.solver, solvers=self._solvers).once)
 
     def _count(self, summary: Summary, run_id: str, actions: list[FixAction], still_open: list[FixAction],
                previous: str) -> None:
@@ -175,11 +174,11 @@ class Pipeline:
         if links:
             self.fix_posts.update(post_id, summary_message(summary, links))
 
-    def _close(self, run_id: str, kept: set[str], unscanned: set[str] | None, found: set[tuple[FixKind, str]],
+    def _close(self, run_id: str, kept: set[str], unscanned: set[str] | None, found: set[tuple[str, str]],
                dry: bool) -> None:
         """Close each earlier open fix of the same type (normal or dry) that this run does not find again.
 
-        If this run has another fix of the same kind for the same target, it is Superseded. Else it is Resolved: its
+        If this run has another fix of the same solver for the same target, it is Superseded. Else it is Resolved: its
         header gets a tick. A fix of a target that this run could not scan stays. A fix of a target that is gone, e.g.
         the image of an earlier tag, closes. If the inventory failed (unscanned is None), each fix stays. A fix without
         a post closes silently.
@@ -190,7 +189,7 @@ class Pipeline:
         for old in self._store.by_status(ActionStatus.AWAITING, ActionStatus.MANUAL, dry=dry):
             if old.run_id == run_id or old.key in kept or set(old.target_ids) & unscanned:
                 continue
-            changed = any((old.kind, target) in found for target in old.target_ids)
+            changed = any((old.solver, target) in found for target in old.target_ids)
             new = ActionStatus.SUPERSEDED if changed else ActionStatus.RESOLVED
             if not self._store.transition(old.id, (old.status,), new) or not old.post_id:
                 continue
@@ -200,17 +199,18 @@ class Pipeline:
                 self.fix_posts.change(old.id, f"Resolved at {when} (not found by the scan).")
 
     def _upstream(self, targets: list[Target], findings: list[Finding]) -> dict[str, ImageUpdate]:
-        """The registry check of each registry image with fixable findings, Nextcloud AIO included."""
+        """The registry check of each image of another publisher with fixable findings."""
         checker = UpstreamChecker(self._registry, TrivyScanner(self._host, self._settings.trivy, self._folders))
         with_fixes = {f.target_id for f in findings if f.fixable}
         updates: dict[str, ImageUpdate] = {}
         for target in targets:
-            if target.kind is TargetKind.IMAGE and target.digest_ref and target.id in with_fixes:
+            if (target.kind is TargetKind.IMAGE and target.id in with_fixes
+                    and not is_own(target=target, deployment=self._settings.deployment)):
                 updates[target.id] = checker.check(target, findings)
         return updates
 
     def _base_images(self, targets: list[Target], findings: list[Finding]) -> dict[str, BaseImageCheck]:
-        """The registry check of the base image of each local image with fixable library findings in its base image.
+        """The registry check of the base image of each own image with fixable library findings in its base image.
 
         A registry error gives a check with the error: it does not stop the run.
         """
@@ -218,7 +218,7 @@ class Pipeline:
         in_base = {f.target_id for f in findings if f.fixable and f.in_base_image and not f.os_layer
                    and not f.vendored}
         return {t.id: checker.check(t.base_image) for t in targets
-                if t.kind is TargetKind.IMAGE and not t.digest_ref and t.base_image and t.id in in_base}
+                if t.base_image and t.id in in_base and is_own(target=t, deployment=self._settings.deployment)}
 
     def _scan(self, run_id: str) -> tuple[list[Target], list[Finding], list[str], list[str]]:
         failed: list[str] = []
@@ -251,23 +251,22 @@ class Pipeline:
         (results / "targets.tsv").write_text("\n".join(rows) + "\n", encoding="utf-8")
         return scanned_targets, findings, failed, scanned
 
-    def _actions(self, run_id: str, plan: Plan, targets: list[Target], dry: bool) -> list[FixAction]:
-        by_id = {t.id: t for t in targets}
+    def _actions(self, run_id: str, fresh: list[Candidate], targets: list[Target], dry: bool) -> list[FixAction]:
+        by_id = {target.id: target for target in targets}
         actions: list[FixAction] = []
-        for fix in plan.fixes:
-            kind = fix.candidate.kind
-            status = first_status(fix, plan.ok)
-            action = FixAction(
-                id=uuid.uuid4().hex, run_id=run_id, key=fix.candidate.key, kind=kind,
-                target_ids=fix.candidate.target_ids, packages=fix.packages, risk=fix.risk, impact=fix.impact,
-                summary=fix.summary, effect=fix.effect, manual_steps=fix.manual_steps,
-                finding_keys=_covered(fix.candidate.finding_keys, fix.packages, kind),
-                status=status, remark=fix.remark, dry=dry,
+        for fix in fresh:
+            manual = find(name=fix.solver, solvers=self._solvers).manual
+            status = first_status(candidate=fix, manual=manual)
+            actions.append(FixAction(
+                id=uuid.uuid4().hex, run_id=run_id, key=fix.key, solver=fix.solver, target_ids=fix.target_ids,
+                values=fix.values, risk=fix.risk, impact=fix.impact, summary=one_line(text=fix.summary),
+                effect=one_line(text=fix.effect), manual_steps=fix.steps,
+                finding_keys=tuple(dict.fromkeys(finding_key(finding) for finding in fix.findings)),
+                status=status, manual=manual, reboot=fix.reboot, dry=dry,
                 token=secrets.token_urlsafe(32) if status in (ActionStatus.AWAITING, ActionStatus.MANUAL) else "",
-                target_name=target_name([by_id[t] for t in fix.candidate.target_ids if t in by_id]),
-                target_text="; ".join(_names(by_id[t]) if t in by_id else t for t in fix.candidate.target_ids),
-            )
-            actions.append(action)
+                target_name=target_name([by_id[t] for t in fix.target_ids if t in by_id]),
+                target_text="; ".join(_names(by_id[t]) if t in by_id else t for t in fix.target_ids),
+            ))
         return actions
 
     def _limit(self, actions: list[FixAction], still_open: list[FixAction], summary: Summary) -> list[FixAction]:
@@ -307,7 +306,10 @@ class Pipeline:
                 self.fix_posts.change(action.id, f"Started at {stamp()}.",
                                       commands_reply([step.display for step in steps]))
             outcome = self._executor.execute(action, steps)
-            self._end(action, outcome.ok, outcome.text)
+            if outcome.ok and outcome.reboot_required and action.reboot_choice is not RebootChoice.NONE:
+                self._reboots.add(action=action, output=outcome.text)
+            else:
+                self._end(action, outcome.ok, outcome.text)
 
     def _end(self, action: FixAction, ok: bool, output: str) -> None:
         self._store.transition(action.id, (ActionStatus.RUNNING,), ActionStatus.DONE if ok else ActionStatus.FAILED,
@@ -339,22 +341,19 @@ class Scan:
     failed: list[str]  # "<target>: <error>" of each target that the run could not scan
     scanned: list[str]  # the IDs of the scanned targets
     updates: dict[str, ImageUpdate]
-    bases: dict[str, BaseImageCheck]  # the base image check of each local image with findings in its base image
+    bases: dict[str, BaseImageCheck]  # the base image check of each own image with findings in its base image
 
 
-def _settled(last: FixAction, kind: FixKind) -> bool:
-    """True if an earlier fix with the same key needs no new fix: it is approved or running, or done for good."""
-    return last.status in QUEUED or (last.status is ActionStatus.DONE and kind in REPEAT_AFTER_DONE)
-
-
-def first_status(fix: PlannedFix, plan_ok: bool) -> ActionStatus:
-    """A manual fix waits for a person. A low-impact fix that the agent reviewed runs automatically. Each other
-    fix waits for an approval."""
-    if fix.candidate.kind is FixKind.MANUAL:
+def first_status(candidate: Candidate, manual: bool) -> ActionStatus:
+    """A manual fix waits for a person. A low-impact fix runs automatically. Each other fix waits for an approval."""
+    if manual:
         return ActionStatus.MANUAL
-    if fix.impact is Impact.LOW and plan_ok and fix.reviewed:
-        return ActionStatus.AUTO
-    return ActionStatus.AWAITING
+    return ActionStatus.AUTO if candidate.impact is Impact.LOW else ActionStatus.AWAITING
+
+
+def one_line(text: str) -> str:
+    """One line of plain text. A Mattermost mention (@user, @all) does not work in it."""
+    return re.sub(r"[\x00-\x1f\x7f]+", " ", text).strip().replace("@", "@\u200b")
 
 
 def _names(target: Target) -> str:
@@ -372,34 +371,6 @@ def target_name(targets: list[Target]) -> str:
         return ", ".join(names)
     prefix = os.path.commonprefix(names).rstrip("-_.")
     return f"{prefix if len(prefix) >= 3 else names[0]} ({len(names)} containers)"
-
-
-def _covered(keys: tuple[str, ...], packages: tuple[str, ...], kind: FixKind) -> tuple[str, ...]:
-    """The finding keys that the fix covers. An apt fix covers only the findings of its packages."""
-    if kind is not FixKind.APT_UPGRADE:
-        return keys
-    chosen = set(packages)
-    return tuple(key for key in keys if covers(key.split("|")[1], chosen))
-
-
-def agent_changes(plan: Plan) -> list[str]:
-    """What the agent changed against the rules, in short readable lines."""
-    lines: list[str] = []
-    for fix in plan.fixes:
-        if not fix.reviewed:
-            continue
-        what = fix.summary[:60]
-        if fix.risk is not fix.candidate.risk:
-            lines.append(f"risk {fix.candidate.risk.value} → {fix.risk.value} for “{what}”")
-        if fix.impact is not fix.candidate.impact:
-            lines.append(f"impact {fix.candidate.impact.value} → {fix.impact.value} for “{what}”")
-        if fix.packages != fix.candidate.packages:
-            lines.append(f"{len(fix.packages)} of {len(fix.candidate.packages)} packages for “{what}”")
-        if fix.remark:
-            lines.append(f"remark on “{what}”: {fix.remark}")
-    if not plan.ok:
-        lines.append("no valid plan: each fix waits for an approval")
-    return lines
 
 
 def remove_old_results(folder: Path) -> None:

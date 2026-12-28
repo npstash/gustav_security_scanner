@@ -1,32 +1,29 @@
-"""The service: the daily run, the approval listener, and the worker of the approved fixes."""
+"""The service: the daily run, the approval listener, and the worker of the approved fixes and of the reboots."""
 from __future__ import annotations
 
 import logging
 import threading
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from .approvals import Approvals, serve
 from .config import Settings
 from .mattermost import Poster
 from .pipeline import Pipeline
+from .reboots import Reboots, next_time
 from .store import Store
 
 log = logging.getLogger(__name__)
 WORKER_POLL_SECONDS = 60.0
 
 
-def next_run(now: datetime, hour: int, minute: int) -> datetime:
-    """The next time HH:MM after `now`, in the time zone of `now`."""
-    candidate = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
-    return candidate if candidate > now else candidate + timedelta(days=1)
-
-
 class Service:
-    def __init__(self, settings: Settings, store: Store, pipeline: Pipeline, poster: Poster) -> None:
+    def __init__(self, settings: Settings, store: Store, pipeline: Pipeline, poster: Poster,
+                 reboots: Reboots) -> None:
         self._settings = settings
         self._poster = poster
         self._store = store
         self._pipeline = pipeline
+        self._reboots = reboots
         self._wake = threading.Event()
         self._stop = threading.Event()
 
@@ -38,6 +35,7 @@ class Service:
         while not self._stop.is_set():
             try:
                 self._pipeline.run_approved()
+                self._reboots.check()
             except Exception:  # noqa: BLE001 - the worker must keep running; the error goes to the log
                 log.exception("worker")
             self._wake.wait(WORKER_POLL_SECONDS)
@@ -50,7 +48,7 @@ class Service:
             return
         hour, minute = self._settings.schedule
         while not self._stop.is_set():
-            due = next_run(datetime.now().astimezone(), hour, minute)
+            due = next_time(now=datetime.now().astimezone(), hour=hour, minute=minute)
             log.info("next scan at %s", due.isoformat(timespec="minutes"))
             while not self._stop.is_set():
                 left = (due - datetime.now().astimezone()).total_seconds()

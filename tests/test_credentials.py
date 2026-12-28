@@ -11,8 +11,8 @@ import pytest
 from fakes import SECRET_VALUES, SECRETS, VAULT, settings
 from maya_creds import CredentialStore, SecretNotFoundError
 
-from gustav_security_scanner import cli
-from gustav_security_scanner.config import BROKER_USERNAME, ConfigError, Credentials, SecretRef, parse
+from maya_cve_scanner import cli
+from maya_cve_scanner.config import ConfigError, Credentials, SecretRef, parse
 
 
 def raw_settings() -> dict[str, object]:
@@ -23,8 +23,6 @@ def raw_settings() -> dict[str, object]:
         "mattermost": {"base_url": "http://mm", "channel": "team:channel", "callback_url": "http://s/action"},
         "trivy": {"image": "aquasec/trivy:0.76.2@sha256:" + "a" * 64},
         "deployment": {"workspace_folder": "projects/deployment_h", "host_clone": "/home/u/repos/deployment_h"},
-        "planner": {"url": "http://h:38443", "model": "claude:opus",
-                    "models": ["claude:opus"], "agents": {"claude": {"tools": ["WebSearch"]}}},
         "credentials": {"vault": creds.vault, "socket": creds.socket, "secrets": {
             name: {"system": ref.system, "key": ref.key, "env": ref.env} for name, ref in creds.secrets.items()}},
     }
@@ -50,17 +48,16 @@ def test_the_env_of_a_secret_is_optional() -> None:
     raw = raw_settings()
     section = raw["credentials"]
     assert isinstance(section, dict)
-    del section["secrets"][BROKER_USERNAME]["env"]
-    assert parse(raw).credentials.secrets[BROKER_USERNAME].env is None
+    del section["secrets"]["mattermost_token"]["env"]
+    assert parse(raw).credentials.secrets["mattermost_token"].env is None
 
 
-@pytest.mark.parametrize("name", ["mattermost_token", "broker_username", "broker_password"])
-def test_each_secret_of_the_service_must_be_configured(name: str) -> None:
+def test_the_secret_of_the_service_must_be_configured() -> None:
     raw = raw_settings()
     section = raw["credentials"]
     assert isinstance(section, dict)
-    del section["secrets"][name]
-    with pytest.raises(ConfigError, match=name):
+    del section["secrets"]["mattermost_token"]
+    with pytest.raises(ConfigError, match="mattermost_token"):
         parse(raw)
 
 
@@ -73,6 +70,6 @@ def test_the_store_gives_the_preloaded_value_of_each_secret(credentials_store: C
 def test_a_missing_secret_raises(credentials_store: CredentialStore) -> None:
     creds = settings().credentials
     missing = dataclasses.replace(creds, secrets={
-        **creds.secrets, BROKER_USERNAME: SecretRef(system="Example Broker 01", key="missing", env=None)})
+        **creds.secrets, "mattermost_token": SecretRef(system="Example Mattermost 01", key="missing", env=None)})
     with pytest.raises(SecretNotFoundError):
-        cli.read_secret(credentials_store, missing, BROKER_USERNAME)
+        cli.read_secret(credentials_store, missing, "mattermost_token")

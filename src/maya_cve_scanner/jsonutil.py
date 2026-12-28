@@ -46,13 +46,6 @@ def as_int(value: object, where: str) -> int:
     return value
 
 
-def as_bool(value: object, where: str) -> bool:
-    """The value as a bool."""
-    if not isinstance(value, bool):
-        raise ValueError(f"{where}: expected true or false")
-    return value
-
-
 def str_list(value: object, where: str) -> list[str]:
     """The value as a list of strings."""
     return [as_str(item, f"{where}[{index}]") for index, item in enumerate(as_list(value, where))]

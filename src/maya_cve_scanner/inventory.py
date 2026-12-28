@@ -7,7 +7,9 @@ from .host import ContainerInfo, HostAccess, HostError, ImageInfo
 from .models import ComposeRef, ScanMethod, Target, TargetKind
 
 HOST_TARGET_ID = "host"
-BASE_IMAGE_LABEL = "gustav.base.image"  # the base image of a local build: <name>:<tag>@sha256:<digest>
+# The base image of an image, in the standard labels of the OCI image specification.
+BASE_NAME_LABEL = "org.opencontainers.image.base.name"  # <name>:<tag>
+BASE_DIGEST_LABEL = "org.opencontainers.image.base.digest"  # sha256:<digest>
 
 
 class InventoryError(RuntimeError):
@@ -52,7 +54,6 @@ def collect(host: HostAccess) -> list[Target]:
         digest_ref = _matching_digest(image_ref, list(info.repo_digests) if info is not None else [])
         names = tuple(sorted(member.name for member in members))
         compose = tuple(ref for ref in (_compose_ref(member) for member in members) if ref is not None)
-        ports = tuple(sorted({port for member in members for port in member.ports}))
         target_id = _safe_id(f"image-{image_ref}")
         while target_id in used_ids:
             target_id += "-1"
@@ -67,10 +68,15 @@ def collect(host: HostAccess) -> list[Target]:
             digest_ref=digest_ref,
             containers=names,
             compose=compose,
-            ports=ports,
-            base_image=info.labels.get(BASE_IMAGE_LABEL, "") if info is not None else "",
+            base_image=_base_image(labels=info.labels) if info is not None else "",
         ))
     return targets
+
+
+def _base_image(labels: dict[str, str]) -> str:
+    """The base image as <name>:<tag>@<digest>; without a digest, only the name. Empty if the image names none."""
+    name, digest = labels.get(BASE_NAME_LABEL, ""), labels.get(BASE_DIGEST_LABEL, "")
+    return f"{name}@{digest}" if name and digest else name
 
 
 def _repository(image_ref: str) -> str:

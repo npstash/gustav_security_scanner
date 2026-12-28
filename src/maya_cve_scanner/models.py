@@ -35,19 +35,8 @@ class Impact(Enum):
     MEDIUM = "medium"
     HIGH = "high"
 
-    @property
-    def rank(self) -> int:
-        return _IMPACT_RANK[self]
-
-
-_IMPACT_RANK: dict[Impact, int] = {Impact.LOW: 0, Impact.MEDIUM: 1, Impact.HIGH: 2}
-
 
 def max_risk(*values: Risk) -> Risk:
-    return max(values, key=lambda value: value.rank)
-
-
-def max_impact(*values: Impact) -> Impact:
     return max(values, key=lambda value: value.rank)
 
 
@@ -97,9 +86,7 @@ class Target:
     digest_ref: str = ""  # repository@sha256:..., for ScanMethod.REMOTE
     containers: tuple[str, ...] = ()
     compose: tuple[ComposeRef, ...] = ()
-    ports: tuple[str, ...] = ()  # the published ports, e.g. 0.0.0.0:4096, or "host network"
-    exposure: str = ""  # how the containers are reachable, for the planner
-    base_image: str = ""  # the label gustav.base.image of a local image, e.g. ubuntu:26.04@sha256:...; else empty
+    base_image: str = ""  # the base image from the labels of the image, e.g. ubuntu:26.04@sha256:...; else empty
 
 
 @dataclass(frozen=True)
@@ -142,32 +129,24 @@ OS_PACKAGE_TYPES = frozenset({"ubuntu", "debian", "alpine", "wolfi", "chainguard
                               "opensuse.tumbleweed", "azurelinux", "cbl-mariner", "bitnami"})
 
 
-class FixKind(Enum):
-    """The fix kinds of the pipeline. Each kind has a fixed command template in the executor."""
-
-    APT_UPGRADE = "apt_upgrade"  # upgrade installed packages of the host
-    PULL_RECREATE = "pull_recreate"  # pull the image tag again and create its Compose services again
-    REMOVE_OLD_KERNELS = "remove_old_kernels"  # apt-get autoremove --purge: the removable packages, old kernels included
-    MANUAL = "manual"  # no command: a person does the steps
-    WAITING = "waiting"  # no fix is available upstream yet; nothing to do
-
-
 @dataclass(frozen=True)
 class Candidate:
-    """A fix that the pipeline can do, made from the findings. The planner selects and describes candidates."""
+    """A fix that a solver can do for some findings."""
 
-    key: str
-    kind: FixKind
+    solver: str  # the name of the solver
+    key: str  # the same fix in two runs has the same key
     target_ids: tuple[str, ...]
-    packages: tuple[str, ...]
-    finding_keys: tuple[str, ...]
-    risk: Risk
+    findings: tuple[Finding, ...]
     impact: Impact
-    reason: str  # why the impact has this value
-    default_summary: str
-    steps: tuple[str, ...] = ()  # the manual steps, exact commands where possible
-    facts: tuple[str, ...] = ()  # facts for the planner, e.g. "the same tag was rebuilt upstream"
-    fixed_summary: bool = False  # true: the plan keeps default_summary and ignores the summary of the agent
+    summary: str  # what the fix does
+    effect: str  # what the fix does to the system
+    values: tuple[str, ...] = ()  # the values that the commands of the solver need, e.g. package names
+    reboot: bool = False  # true: the fix is active only after a reboot of the host
+    steps: tuple[str, ...] = ()  # the steps of a manual fix, exact commands where possible
+
+    @property
+    def risk(self) -> Risk:
+        return max_risk(*(finding.risk for finding in self.findings))
 
 
 class ActionStatus(Enum):
@@ -177,9 +156,11 @@ class ActionStatus(Enum):
     MANUAL = "manual"  # a person must do it; the pipeline runs nothing
     APPROVED = "approved"
     RUNNING = "running"
+    REBOOT_WAITING = "waiting for a reboot"  # the commands are done; the host did not restart yet
+    REBOOTING = "rebooting"  # the scanner asked for the reboot
     DONE = "done"
     FAILED = "failed"
-    SUPERSEDED = "superseded"  # a later scan found another fix of the same kind for the same target
+    SUPERSEDED = "superseded"  # a later scan found another fix of the same solver for the same target
     RESOLVED = "resolved"  # a later scan did not find it any more
     IGNORED = "ignored"  # a person ignores it: a later scan does not post it again
 
@@ -188,16 +169,24 @@ class ActionStatus(Enum):
 FIRST_STATES = (ActionStatus.PLANNED, ActionStatus.AUTO, ActionStatus.AWAITING, ActionStatus.MANUAL)
 
 
+class RebootChoice(Enum):
+    """What the approver chose for a fix that needs a reboot."""
+
+    NONE = ""  # no reboot
+    NOW = "now"  # immediately after the commands
+    SCHEDULED = "scheduled"  # at the reboot time of the configuration
+
+
 @dataclass
 class FixAction:
-    """A fix of a run, after the plan and the classification."""
+    """A fix of a run, with its state."""
 
     id: str
     run_id: str
     key: str  # the same fix in two runs has the same key
-    kind: FixKind
+    solver: str  # the name of the solver
     target_ids: tuple[str, ...]
-    packages: tuple[str, ...]
+    values: tuple[str, ...]  # the values that the commands of the solver need, e.g. package names
     risk: Risk
     impact: Impact
     summary: str
@@ -205,7 +194,8 @@ class FixAction:
     manual_steps: tuple[str, ...]
     finding_keys: tuple[str, ...]
     status: ActionStatus = ActionStatus.PLANNED
-    remark: str = ""  # a remark of the planner, e.g. that the fix has little value
+    manual: bool = False  # a person does the steps; the solver has no command
+    reboot: bool = False  # the fix is active only after a reboot of the host
     post_id: str = ""  # the root post of the fix in Mattermost
     dry: bool = False  # a fix of a dry run: it runs no command
     approved_line: str = ""  # the approval, e.g. "Approved at … by …"; empty without an approval
@@ -217,6 +207,9 @@ class FixAction:
     approved_by: str = ""
     approved_at: str = ""  # ISO 8601, UTC
     result: str = ""
+    reboot_choice: RebootChoice = RebootChoice.NONE
+    reboot_at: str = ""  # ISO 8601: the time of the planned reboot; while it reboots, the time of the request
+    boot_id: str = ""  # the boot of the host in which the commands ran
 
 
 def finding_key(finding: Finding) -> str:

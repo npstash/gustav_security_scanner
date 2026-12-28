@@ -8,20 +8,22 @@
 # and the host folders are the XDG folders of the service user. sudo -u makes its folders and files.
 # Without a service user, the process runs as the user that deploys, with the XDG folders of this user.
 # Grants files: hostops-grants.yaml and maya-creds-vaultkeeper-daemon-grants.yaml of the project, and each
-# .override.yaml of the folder of FILE. The script replaces each ${NAME} with its value in .env and writes them into the deploy folder, mode 644.
+# .override.yaml of the folder of FILE. The script replaces each ${NAME} with its value in .env and writes them into
+# grants/maya_cve_scanner/ of the deploy folder, mode 644, with the attestation of the image.
+# The grants folder pattern of the daemons of the host must be {deploy_folder}/grants/{service}.
 # Docker and the host: the scanner uses only the host operation service hostops. The container gets no Docker socket.
-# The script stops if the process user cannot write to the socket of hostops. FILE must mount /run/gustav.
+# The script stops if the process user cannot write to the socket of hostops. FILE must mount /run/maya.
 # The script changes no host folder or file that exists. It replaces the files of the deploy folder.
 set -euo pipefail
 
-SERVICE="gustav_security_scanner"
-APP_FOLDER="gustav_security_scanner"
+SERVICE="maya_cve_scanner"
+APP_FOLDER="maya_cve_scanner"
 # The host folder of the Trivy cache, below HOST_CACHE_HOME. The scanner container does not mount it.
-TRIVY_CACHE_FOLDER="gustav_security_scanner-trivy"
-# The daemons of the host that read a grants file of the deploy folder.
+TRIVY_CACHE_FOLDER="maya_cve_scanner-trivy"
+# The daemons of the host that read a grants file of the grants folder.
 DAEMONS="hostops maya-creds-vaultkeeper-daemon"
-# The socket of hostops on the host. compose.override.yaml mounts /run/gustav at the same path.
-HOSTOPS_SOCKET="/run/gustav/hostops.sock"
+# The socket of hostops on the host. compose.override.yaml mounts /run/maya at the same path.
+HOSTOPS_SOCKET="/run/maya/hostops.sock"
 PROJECT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 fail() { echo "prepare: $*" >&2; exit 1; }
@@ -47,6 +49,7 @@ override_dir=""
 
 HOST_HOME="${HOME:?HOME is not set}"
 DEPLOY_DIR="$HOST_HOME/containers/$SERVICE"
+GRANTS_DIR="$DEPLOY_DIR/grants/$SERVICE"
 SERVICE_USER=""
 [[ -z "$override_dir" ]] || SERVICE_USER="$(config_value SERVICE_USER "$override_dir/config/service.env")"
 if [[ -n "$SERVICE_USER" ]]; then
@@ -84,7 +87,7 @@ echo "prepare: Docker and the host: hostops at $HOSTOPS_SOCKET"
 # mkdir -p changes no folder that exists. The Trivy cache belongs to the process user: Trivy runs as this user.
 as_owner mkdir -p "$HOST_CONFIG_HOME/$APP_FOLDER" "$HOST_DATA_HOME/$APP_FOLDER" "$HOST_STATE_HOME/$APP_FOLDER" \
     "$HOST_CACHE_HOME/$TRIVY_CACHE_FOLDER"
-act mkdir -p "$DEPLOY_DIR"
+act mkdir -p "$GRANTS_DIR"
 
 act cp "$PROJECT/compose.yaml" "$DEPLOY_DIR/compose.yaml"
 if [[ -n "$override" ]]; then
@@ -122,14 +125,21 @@ write_grants() {
     mv -f "$target.prepare.tmp" "$target"
     echo "prepare: wrote $target from $source"
 }
+# The attestation of the image. The daemons of the host accept the container only with it. A copy of the repository has
+# no attestation: only the release bundle holds it.
+if [[ -f "$PROJECT/image-signature.json" ]]; then
+    act install -m 644 "$PROJECT/image-signature.json" "$GRANTS_DIR/image-signature.json"
+else
+    act rm -f "$GRANTS_DIR/image-signature.json"
+fi
 # A grants file without a source gives no grants: remove the deployed copy.
 for daemon in $DAEMONS; do
     for name in "$daemon-grants.yaml" "$daemon-grants.override.yaml"; do
         if [[ "$name" == *.override.yaml ]]; then source="${override_dir:+$override_dir/$name}"; else source="$PROJECT/$name"; fi
         if [[ -n "$source" && -f "$source" ]]; then
-            write_grants "$source" "$DEPLOY_DIR/$name"
-        elif [[ -e "$DEPLOY_DIR/$name" ]]; then
-            act rm -f "$DEPLOY_DIR/$name"
+            write_grants "$source" "$GRANTS_DIR/$name"
+        elif [[ -e "$GRANTS_DIR/$name" ]]; then
+            act rm -f "$GRANTS_DIR/$name"
         fi
     done
 done

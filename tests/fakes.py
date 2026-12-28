@@ -2,18 +2,29 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field, replace
+import threading
 from collections.abc import Callable
+from dataclasses import dataclass, field, replace
+from datetime import datetime, timezone
+from pathlib import Path
 
 from maya_creds import FakeSecret
 
-from gustav_security_scanner.config import BROKER_PASSWORD, BROKER_USERNAME, SecretRef, Settings, parse
-from gustav_security_scanner.host import (REBOOT_LINES, ComposeServices, ContainerInfo, ContainerRun, HostAccess, ImageInfo,
-                                   Step, StepResult)
-from gustav_security_scanner.mattermost import Poster
-from gustav_security_scanner.planner import Asker, PlanError
-from gustav_security_scanner.registry import ImageName, Registry
-from gustav_security_scanner.runner import CommandResult
+from maya_cve_scanner.config import Folders, SecretRef, Settings, parse
+from maya_cve_scanner.executor import Executor
+from maya_cve_scanner.fixposts import FixPosts
+from maya_cve_scanner.host import (ComposeServices, ContainerInfo, ContainerRun, HostAccess, ImageInfo, Step,
+                                   StepResult)
+from maya_cve_scanner.lock import HostLock
+from maya_cve_scanner.mattermost import Poster
+from maya_cve_scanner.models import Candidate, Finding, Target
+from maya_cve_scanner.pipeline import Pipeline
+from maya_cve_scanner.reboots import Reboots
+from maya_cve_scanner.registry import ImageName, Registry
+from maya_cve_scanner.runner import CommandResult
+from maya_cve_scanner.solvers import Facts, solve
+from maya_cve_scanner.store import Store
+from maya_cve_scanner.upstream import BaseImageCheck, ImageUpdate
 
 Scan = Callable[[ContainerRun], CommandResult]
 Job = tuple[str, ...]  # an operation of a fix and its values, e.g. ("upgrade-packages", "openssl")
@@ -30,10 +41,10 @@ class FakeHost(HostAccess):
 
     containers_list: list[ContainerInfo] = field(default_factory=list)
     image_info: dict[str, ImageInfo] = field(default_factory=dict)
-    files: dict[tuple[str, str], str] = field(default_factory=dict)  # (container, path) -> content
     scan: Scan = _empty_scan
     job_exit_code: int = 0
     reboot_required: bool = False
+    boot_id: str = "boot-1"
     runs: list[ContainerRun] = field(default_factory=list)
     jobs: list[Job] = field(default_factory=list)
 
@@ -45,7 +56,7 @@ class FakeHost(HostAccess):
             labels = {"com.docker.compose.project": project, "com.docker.compose.service": service,
                       "com.docker.compose.project.working_dir": f"/home/u/containers/{project}",
                       "com.docker.compose.project.config_files": f"/home/u/containers/{project}/compose.yaml"}
-        self.containers_list.append(ContainerInfo(name, image_ref, image_id, labels, ()))
+        self.containers_list.append(ContainerInfo(name, image_ref, image_id, labels))
         self.image_info.setdefault(image_id, ImageInfo(image_id, (), digests))
 
     def containers(self) -> list[ContainerInfo]:
@@ -58,17 +69,12 @@ class FakeHost(HostAccess):
         self.runs.append(run)
         return self.scan(run)
 
-    def read_container_file(self, container: str, path: str) -> CommandResult:
-        argv = ("hostops", "read-container-file", container, path)
-        text = self.files.get((container, path))
-        return CommandResult(argv, 0, text, "") if text is not None else CommandResult(argv, 125, "", "not-granted")
-
     def _step(self, job: Job, display: str, report_reboot: bool) -> Step:
         def run() -> StepResult:
             self.jobs.append(job)
             if self.job_exit_code != 0 or not report_reboot:
                 return StepResult(self.job_exit_code, "done")
-            return StepResult(0, "done", (f"ok: {display}", REBOOT_LINES[1 if self.reboot_required else 0]))
+            return StepResult(0, "done", self.reboot_required)
         return Step(display=display, run=run)
 
     def upgrade_steps(self, packages: tuple[str, ...], autoremove: bool) -> list[Step]:
@@ -84,6 +90,10 @@ class FakeHost(HostAccess):
         return [self._step(("update-compose-services", project.project, *project.services),
                            f"update-compose-services: project {project.project}, services "
                            f"{' '.join(project.services)}", report_reboot=False)]
+
+    def reboot(self) -> StepResult:
+        self.jobs.append(("reboot",))
+        return StepResult(self.job_exit_code, "done")
 
 
 class FakePoster(Poster):
@@ -155,11 +165,9 @@ DIGEST = "aquasec/trivy:0.76.2@sha256:" + "a" * 64
 VAULT = "vault-example"
 SECRETS = {
     "mattermost_token": SecretRef(system="Example Mattermost 01", key="token",
-                                  env="GUSTAV_SECURITY_SCANNER_MATTERMOST_TOKEN"),
-    BROKER_USERNAME: SecretRef(system="Example Broker 01", key="username", env="GUSTAV_SECURITY_SCANNER_BROKER_USERNAME"),
-    BROKER_PASSWORD: SecretRef(system="Example Broker 01", key="password", env="GUSTAV_SECURITY_SCANNER_BROKER_PASSWORD"),
+                                  env="MAYA_CVE_SCANNER_MATTERMOST_TOKEN"),
 }
-SECRET_VALUES = {"mattermost_token": "token-1", BROKER_USERNAME: "user-1", BROKER_PASSWORD: "password-1"}
+SECRET_VALUES = {"mattermost_token": "token-1"}
 FAKE_SECRETS = [FakeSecret(vault=VAULT, system=SECRETS[name].system, key=SECRETS[name].key, value=value)
                 for name, value in SECRET_VALUES.items()]
 
@@ -170,22 +178,22 @@ def settings(dry: bool = True) -> Settings:
         "schedule": "22:00",
         "approvers": ["nestor"],
         "mattermost": {"base_url": "http://mattermost:8065", "channel": "home-ops:security-alerts",
-                       "callback_url": "http://gustav_security_scanner:8080/mattermost/action"},
+                       "callback_url": "http://maya_cve_scanner:8080/mattermost/action"},
         "trivy": {"image": DIGEST, "hidden_paths": ["/home", "/var/lib/docker"]},
         "deployment": {"workspace_folder": "projects/deployment_h", "host_clone": "/home/u/repos/deployment_h",
                        "host_name": "h",
-                       "local_images": {"gustav_agent_broker": {"project_folder": "projects/gustav/gustav_agent_broker",
-                                                         "deploy_folder": "gustav_agent_broker"},
-                                        "gustav_security_scanner": {"project_folder": "projects/gustav/gustav_security_scanner",
-                                                             "deploy_folder": "gustav_security_scanner"}}},
-        "exposure": {"traefik_container": "traefik", "traefik_routes": "/etc/traefik/dynamic.yaml"},
-        "planner": {"url": "http://h:38443", "model": "claude:opus",
-                    "models": ["claude:opus", "claude:sonnet", "opencode:cloudflare/@cf/openai/gpt-oss-120b"],
-                    "agents": {"claude": {"tools": ["WebSearch", "WebFetch"], "effort": "medium"},
-                               "opencode": {"tools": ["webfetch", "websearch"]}}},
+                       "local_images": {"example_broker": {"project_folder": "projects/example/example_broker",
+                                                         "deploy_folder": "example_broker"},
+                                        "maya_cve_scanner": {"project_folder": "projects/maya/maya_cve_scanner",
+                                                             "deploy_folder": "maya_cve_scanner"}}},
         "credentials": {"vault": VAULT, "socket": "/run/example/maya-creds-vaultkeeper-daemon.sock", "secrets": {
             name: {"system": ref.system, "key": ref.key, "env": ref.env} for name, ref in SECRETS.items()}},
     }), dry_run=dry)
+
+
+@dataclass
+class FakeClock:
+    now: datetime = datetime(2026, 12, 28, 22, 0, tzinfo=timezone.utc)
 
 
 def trivy_report(*vulns: tuple[str, str, str, str, str], package_type: str = "ubuntu", target: str = "t") -> str:
@@ -210,19 +218,26 @@ class FakeRegistry(Registry):
         return list(self.tag_list)
 
 
-class FakeAsker(Asker):
-    """Gives each reply in turn. A PlanError in the list is raised. It keeps the texts it got."""
+def candidates(targets: list[Target], findings: list[Finding], settings: Settings,
+               updates: dict[str, ImageUpdate] | None = None, running_kernel: str = "",
+               bases: dict[str, BaseImageCheck] | None = None) -> list[Candidate]:
+    """The fixes of all solvers."""
+    return solve(facts=Facts(targets=targets, settings=settings, updates=updates or {}, bases=bases or {},
+                             running_kernel=running_kernel), findings=findings).candidates
 
-    def __init__(self, *replies: str | PlanError, answer: Callable[[str], str] | None = None) -> None:
-        self.replies = list(replies)
-        self.answer = answer
-        self.texts: list[str] = []
 
-    def ask(self, title: str, text: str) -> str:
-        self.texts.append(text)
-        if self.answer is not None:
-            return self.answer(text)
-        reply = self.replies.pop(0)
-        if isinstance(reply, PlanError):
-            raise reply
-        return reply
+def make_pipeline(tmp_path: Path, host: FakeHost, settings: Settings, registry: Registry,
+                  poster: FakePoster | None = None, running_kernel: str = "",
+                  clock: FakeClock | None = None) -> tuple[Pipeline, Store, Reboots]:
+    """A pipeline with test doubles. A second pipeline with the same tmp_path and poster shares the state."""
+    folders = Folders(tmp_path / "c", tmp_path / "d", tmp_path / "s", tmp_path / "k", "/hc-trivy")
+    store = Store(path=folders.data / "state.db")
+    posts = FixPosts(store=store, poster=poster or FakePoster(), callback_url="http://cb",
+                     reboot_time=settings.reboot_time)
+    lock, order, time = HostLock(path=tmp_path / "host.lock"), threading.Lock(), clock or FakeClock()
+    reboots = Reboots(host=host, store=store, posts=posts, lock=lock, order=order, hour=settings.reboot_time[0],
+                      minute=settings.reboot_time[1], boot_id=lambda: host.boot_id, now=lambda: time.now,
+                      sleep=lambda seconds: None)
+    return Pipeline(host=host, settings=settings, folders=folders, store=store, fix_posts=posts,
+                    executor=Executor(host=host), lock=lock, order=order, registry=registry, reboots=reboots,
+                    running_kernel=lambda: running_kernel), store, reboots

@@ -171,7 +171,7 @@ def row_of(action: FixAction) -> str:
         return ROW_AUTO
     if action.status is ActionStatus.MANUAL:
         return ROW_MANUAL
-    return ROW_REBOOT if action.impact is Impact.HIGH else ROW_APPROVE
+    return ROW_REBOOT if action.reboot else ROW_APPROVE
 
 
 def scan_label(run_id: str) -> str:
@@ -221,12 +221,14 @@ SUPERSEDED_COLOR = "#8e8e8e"
 
 @dataclass(frozen=True)
 class Button:
-    label: str
+    label: str  # {time}: the reboot time of the configuration
     op: str  # the operation of the approval listener
     style: str = "default"
 
 
 APPROVE = Button("Approve", "approve", "primary")
+APPROVE_REBOOT_NOW = Button("Approve and reboot now", "approve_reboot_now", "danger")
+APPROVE_REBOOT_SCHEDULED = Button("Approve and reboot at {time}", "approve_reboot_scheduled")
 MARK_DONE = Button("Mark done", "mark_done")
 IGNORE = Button("Ignore", "ignore")
 UNIGNORE = Button("Unignore", "unignore")
@@ -251,6 +253,7 @@ STATE_VIEWS: dict[ActionStatus, StateView] = {
     ActionStatus.SUPERSEDED: StateView(color=SUPERSEDED_COLOR),
 }
 NO_VIEW = StateView()
+REBOOT_BUTTONS = (APPROVE, APPROVE_REBOOT_NOW, APPROVE_REBOOT_SCHEDULED, IGNORE)  # a fix that needs a reboot
 OUTPUT_LIMIT = 3500
 
 
@@ -304,13 +307,19 @@ def summary_message(summary: Summary, links: dict[str, str] | None = None) -> di
     return {"text": "\n".join(lines)}
 
 
-def button(item: Button, callback_url: str, context: dict[str, object]) -> dict[str, object]:
-    return {"id": "".join(ch for ch in item.label.lower() if ch.isalnum()), "name": item.label, "type": "button",
+def buttons_of(action: FixAction) -> tuple[Button, ...]:
+    if action.status is ActionStatus.AWAITING and action.reboot:
+        return REBOOT_BUTTONS
+    return STATE_VIEWS.get(action.status, NO_VIEW).buttons
+
+
+def button(item: Button, callback_url: str, context: dict[str, object], reboot_time: str) -> dict[str, object]:
+    return {"id": item.op.replace("_", ""), "name": item.label.format(time=reboot_time), "type": "button",
             "style": item.style, "integration": {"url": callback_url, "context": {"op": item.op, **context}}}
 
 
 def header(action: FixAction) -> str:
-    """The name of the target first, e.g. "agent_broker — Rebuild the image …". A mark shows the end state."""
+    """The name of the target first, e.g. "ollama — Pull the image …". A mark shows the end state."""
     mark = STATE_VIEWS.get(action.status, NO_VIEW).mark
     return f"{mark}{DRY_MARK if action.dry else ''}{action.target_name or '-'} — {action.summary}"
 
@@ -319,7 +328,7 @@ def description(action: FixAction) -> str:
     """Risk, impact, target, information and, for a manual fix, the steps."""
     lines = [f"risk: {risk_text(action.risk)}, impact: {impact_text(action.impact)}, "
              f"target: {action.target_text or '-'}",
-             f"info: {action.effect}" + (f" *Remark: {action.remark}*" if action.remark else "")]
+             f"info: {action.effect}"]
     if action.manual_steps:
         lines.append("steps:")
         lines += [f"{i}. {step}" for i, step in enumerate(action.manual_steps, 1)]
@@ -334,10 +343,10 @@ def status_text(action: FixAction, line: str) -> str:
     return f"{base} (dry run)."
 
 
-def fix_message(action: FixAction, callback_url: str = "") -> dict[str, object]:
+def fix_message(action: FixAction, callback_url: str = "", reboot_time: str = "") -> dict[str, object]:
     """The root post of a fix: the header, the approval line, the status line, and the description in a first state.
 
-    A fix that waits has its buttons.
+    A fix that waits has its buttons. ``reboot_time``: the time HH:MM of a scheduled reboot.
     """
     lines = [f"**{line}**" for line in (action.approved_line, action.status_line) if line]
     if action.status in FIRST_STATES:
@@ -346,8 +355,9 @@ def fix_message(action: FixAction, callback_url: str = "") -> dict[str, object]:
     attachment: dict[str, object] = {"fallback": header(action), "color": view.color or RISK_COLOR[action.risk],
                                      "title": header(action), "text": "\n".join(lines)}
     context: dict[str, object] = {"action_id": action.id, "token": action.token}
-    if view.buttons:
-        attachment["actions"] = [button(item, callback_url, context) for item in view.buttons]
+    buttons = buttons_of(action=action)
+    if buttons:
+        attachment["actions"] = [button(item, callback_url, context, reboot_time) for item in buttons]
     return {"text": "", "attachments": [attachment]}
 
 

@@ -1,13 +1,13 @@
 # The grants of the security scanner at the host operation service hostops.
-# prepare.sh replaces each variable reference with its value in .env and writes the file into the deploy folder, mode 644.
-# The grants that depend on the host are in hostops-grants.override.yaml of the deployment project, e.g. the
-# route file of Traefik of containers.read_file.
+# prepare.sh replaces each variable reference with its value in .env and writes the file into the grants folder, mode 644.
+# The repository signs the image of the service.
+image.repository: npstash/maya_cve_scanner
 # Each containers.run entry can run any code with its image, user, network and mounts.
 containers.run:
   - image: aquasec/trivy
     networks: [bridge]
     mounts:
-      - {source: "${HOST_CACHE_HOME}/gustav_security_scanner-trivy", mode: rw}
+      - {source: "${HOST_CACHE_HOME}/maya_cve_scanner-trivy", mode: rw}
       - {source: "image:*", mode: ro}
       - {source: /, mode: ro}
     max_timeout_s: 3600
@@ -15,5 +15,6 @@ containers.list: {}
 images.list: {}
 packages.upgrade: {}
 packages.autoremove: {}
+host.reboot: {}
 compose.update_services:
   - {project: "*"}

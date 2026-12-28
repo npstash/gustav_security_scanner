@@ -3,28 +3,27 @@ and the compose files."""
 from __future__ import annotations
 
 import json
-import logging
 from pathlib import Path
 
 import pytest
 import yaml
 from fakes import settings, trivy_report
-from gustav_hostops_client import DockerObject, JsonValue, PackageJobResult, RunSpec, StreamData
-from gustav_hostops_client.fake import FakeHost, fake_hostops
+from maya_hostops_client import DockerObject, JsonValue, PackageJobResult, RunSpec, StreamData
+from maya_hostops_client.fake import FakeHost, fake_hostops
 
-from gustav_security_scanner.config import Folders
-from gustav_security_scanner.executor import Executor
-from gustav_security_scanner.exposure import annotate
-from gustav_security_scanner.hostops import HostopsHost
-from gustav_security_scanner.inventory import collect
-from gustav_security_scanner.models import ActionStatus, FixAction, FixKind, Impact, Risk, ScanMethod, Target, TargetKind
-from gustav_security_scanner.trivy import TrivyScanner
+from maya_cve_scanner.config import Folders
+from maya_cve_scanner.executor import Executor
+from maya_cve_scanner.hostops import HostopsHost
+from maya_cve_scanner.inventory import collect
+from maya_cve_scanner.models import ActionStatus, FixAction, Impact, Risk, ScanMethod, Target, TargetKind
+from maya_cve_scanner.trivy import TrivyScanner
 
 PROJECT = Path(__file__).resolve().parent.parent
-HOST_CACHE_HOME = "/home/gustav/.cache"
+HOST_CACHE_HOME = "/home/example/.cache"
 DIGEST = "sha256:" + "1" * 64
 LOCAL_ID = "sha256:" + "2" * 64
-BASE = "ubuntu:26.04@sha256:" + "d" * 64
+BASE_NAME = "docker.io/library/ubuntu:26.04"
+BASE_DIGEST = "sha256:" + "d" * 64
 HOST = Target(id="host", kind=TargetKind.HOST, name="host", method=ScanMethod.ROOTFS)
 
 
@@ -38,7 +37,6 @@ def host(fake: FakeHost) -> HostopsHost:
 
 
 def list_container(name: str, image_id: str, image: str, project: str = "", service: str = "",
-                   ports: list[JsonValue] | None = None, network_mode: str = "bridge",
                    names: list[JsonValue] | None = None) -> DockerObject:
     """One item of containers.list, in the list format of the Docker Engine API."""
     labels: dict[str, JsonValue] = {}
@@ -47,16 +45,16 @@ def list_container(name: str, image_id: str, image: str, project: str = "", serv
                   "com.docker.compose.project.working_dir": f"/home/u/containers/{project}",
                   "com.docker.compose.project.config_files": f"/home/u/containers/{project}/compose.yaml"}
     return {"Id": name * 4, "Names": names or [f"/{name}"], "Image": image, "ImageID": image_id, "Labels": labels,
-            "State": "running", "Ports": ports or [], "Mounts": [], "HostConfig": {"NetworkMode": network_mode}}
+            "State": "running", "Ports": [], "Mounts": [], "HostConfig": {"NetworkMode": "bridge"}}
 
 
 def folders(tmp_path: Path) -> Folders:
     return Folders(tmp_path / "c", tmp_path / "d", tmp_path / "s", tmp_path / "k",
-                   f"{HOST_CACHE_HOME}/gustav_security_scanner-trivy")
+                   f"{HOST_CACHE_HOME}/maya_cve_scanner-trivy")
 
 
-def action(kind: FixKind, packages: tuple[str, ...] = (), targets: tuple[str, ...] = ("host",)) -> FixAction:
-    return FixAction(id="a1" * 8, run_id="r1", key="k", kind=kind, target_ids=targets, packages=packages,
+def action(solver: str, packages: tuple[str, ...] = (), targets: tuple[str, ...] = ("host",)) -> FixAction:
+    return FixAction(id="a1" * 8, run_id="r1", key="k", solver=solver, target_ids=targets, values=packages,
                      risk=Risk.HIGH, impact=Impact.MEDIUM, summary="s", effect="e", manual_steps=(), finding_keys=(),
                      status=ActionStatus.APPROVED)
 
@@ -72,15 +70,14 @@ def runs(fake: FakeHost) -> list[RunSpec]:
 
 def inventory(fake: FakeHost) -> None:
     fake.containers = [
-        list_container("ollama", DIGEST, "ollama/ollama", "ollama", "ollama",
-                       ports=[{"IP": "0.0.0.0", "PrivatePort": 11434, "PublicPort": 11434, "Type": "tcp"},
-                              {"PrivatePort": 9999, "Type": "tcp"}]),
+        list_container("ollama", DIGEST, "ollama/ollama", "ollama", "ollama"),
         # The tag of the image now names another image: Docker gives the image ID in "Image".
-        list_container("app", LOCAL_ID, LOCAL_ID, "app", "web", network_mode="host", names=["/app", "/other/alias"]),
+        list_container("app", LOCAL_ID, LOCAL_ID, "app", "web", names=["/app", "/other/alias"]),
     ]
     fake.images = [{"Id": DIGEST, "RepoTags": ["ollama/ollama:latest"], "RepoDigests": [f"ollama/ollama@{DIGEST}"]},
                    {"Id": LOCAL_ID, "RepoTags": ["app:abc123"], "RepoDigests": [],
-                    "Labels": {"gustav.base.image": BASE}},
+                    "Labels": {"org.opencontainers.image.base.name": BASE_NAME,
+                               "org.opencontainers.image.base.digest": BASE_DIGEST}},
                    {"Id": "sha256:" + "9" * 64, "RepoTags": ["unused:1"], "RepoDigests": []}]
 
 
@@ -90,12 +87,12 @@ def test_inventory_from_containers_list_and_images_list(fake: FakeHost) -> None:
     assert set(targets) == {"host", "ollama/ollama", "app:abc123"}
     ollama = targets["ollama/ollama"]
     assert ollama.method is ScanMethod.REMOTE and ollama.digest_ref == f"ollama/ollama@{DIGEST}"
-    assert ollama.ports == ("0.0.0.0:11434",) and ollama.containers == ("ollama",)
+    assert ollama.containers == ("ollama",)
     assert ollama.compose[0].project == "ollama" and ollama.compose[0].working_dir == "/home/u/containers/ollama"
     app = targets["app:abc123"]
-    assert app.method is ScanMethod.ARCHIVE and app.image_id == LOCAL_ID and app.ports == ("host network",)
+    assert app.method is ScanMethod.ARCHIVE and app.image_id == LOCAL_ID
     assert app.containers == ("app",)
-    assert app.base_image == BASE and ollama.base_image == ""  # the label gustav.base.image of images.list
+    assert app.base_image == f"{BASE_NAME}@{BASE_DIGEST}" and ollama.base_image == ""
     assert methods(fake) == ["containers.list", "images.list"]
 
 
@@ -110,7 +107,7 @@ def test_trivy_runs_through_containers_run(fake: FakeHost, tmp_path: Path) -> No
     assert spec.network == "bridge" and spec.timeout_s == 3600 and spec.user is None
     assert spec.image.startswith("aquasec/trivy:0.76.2@sha256:")
     assert [(m.source, m.target, m.mode) for m in spec.mounts] == [
-        (f"{HOST_CACHE_HOME}/gustav_security_scanner-trivy", "/home/trivy/.cache/trivy", "rw"),
+        (f"{HOST_CACHE_HOME}/maya_cve_scanner-trivy", "/home/trivy/.cache/trivy", "rw"),
         ("/", "/host", "ro")]
     assert list(spec.tmpfs) == ["/home/trivy", "/tmp", "/host/home", "/host/var/lib/docker"]
     assert dict(spec.env) == {"HOME": "/home/trivy"}
@@ -133,44 +130,9 @@ def test_a_refused_scan_is_a_failed_target(fake: FakeHost, tmp_path: Path) -> No
     assert not result.ok and "not granted" in result.error
 
 
-TRAEFIK_FILE = b"""\
-http:
-  routers:
-    a:
-      rule: Host(`a.example.org`)
-      service: ollama
-    b:
-      rule: Host(`b.example.org`)
-      service: login
-  services:
-    ollama:
-      loadBalancer:
-        servers: [{url: "http://host.docker.internal:11434"}]
-    login:
-      loadBalancer:
-        servers: [{url: "http://gustav_voice_code:38447"}]
-"""
-
-
-def test_the_exposure_reads_the_route_file_of_traefik(fake: FakeHost, caplog: pytest.LogCaptureFixture) -> None:
-    fake.files[("traefik", "/etc/traefik/dynamic.yaml")] = TRAEFIK_FILE
-    target = Target(id="i", kind=TargetKind.IMAGE, name="o", method=ScanMethod.REMOTE, ports=("0.0.0.0:11434",))
-    in_network = Target(id="v", kind=TargetKind.IMAGE, name="v", method=ScanMethod.REMOTE,
-                        containers=("gustav_voice_code",))
-    found, found_in_network = annotate([target, in_network], host(fake), settings().exposure)
-    assert found.exposure.startswith("public via the reverse proxy: a.example.org")
-    assert found_in_network.exposure == "public via the reverse proxy: b.example.org"
-    assert fake.calls[-1] == ("containers.read_file", {"container": "traefik", "path": "/etc/traefik/dynamic.yaml"})
-    fake.files.clear()                                       # no file: only the ports count
-    with caplog.at_level(logging.WARNING):
-        [found] = annotate([target], host(fake), settings().exposure)
-    assert found.exposure == "port 11434 on all interfaces (LAN)"
-    assert "cannot read the route file of Traefik" in caplog.text
-
-
 def test_apt_fix_runs_packages_upgrade_and_reports_the_reboot(fake: FakeHost) -> None:
     executor = Executor(host(fake))
-    fix = action(FixKind.APT_UPGRADE, ("openssl", "libssl3t64"))
+    fix = action("host_packages", ("openssl", "libssl3t64"))
     fake.package_job = PackageJobResult(0, "done\n", True)
     outcome = executor.execute(fix, executor.prepare(fix))
     assert outcome.ok, outcome.text
@@ -181,7 +143,7 @@ def test_apt_fix_runs_packages_upgrade_and_reports_the_reboot(fake: FakeHost) ->
 
 def test_a_kernel_fix_runs_autoremove_after_the_upgrade(fake: FakeHost) -> None:
     executor = Executor(host(fake))
-    fix = action(FixKind.APT_UPGRADE, ("linux-generic", "linux-image-generic"))
+    fix = action("kernel", ("linux-generic", "linux-image-generic"))
     outcome = executor.execute(fix, executor.prepare(fix))
     assert methods(fake) == ["packages.upgrade", "packages.autoremove"]
     assert outcome.ok and outcome.text.splitlines()[-1] == "No reboot is necessary."
@@ -190,7 +152,7 @@ def test_a_kernel_fix_runs_autoremove_after_the_upgrade(fake: FakeHost) -> None:
 
 def test_remove_old_kernels_runs_packages_autoremove(fake: FakeHost) -> None:
     executor = Executor(host(fake))
-    fix = action(FixKind.REMOVE_OLD_KERNELS)
+    fix = action("old_kernels")
     outcome = executor.execute(fix, executor.prepare(fix))
     assert fake.calls == [("packages.autoremove", {})] and outcome.ok
     fake.package_job = PackageJobResult(100, "done\n")
@@ -201,7 +163,7 @@ def test_remove_old_kernels_runs_packages_autoremove(fake: FakeHost) -> None:
 def test_pull_recreate_runs_compose_update_services(fake: FakeHost) -> None:
     inventory(fake)
     executor = Executor(host(fake))
-    fix = action(FixKind.PULL_RECREATE, targets=("image-ollama-ollama",))
+    fix = action("rebuilt_image", targets=("image-ollama-ollama",))
     steps = executor.prepare(fix)
     assert [s.display for s in steps] == ["hostops compose.update_services: project ollama, services ollama "
                                           "(docker compose pull, then up --detach --no-deps)"]
@@ -209,10 +171,17 @@ def test_pull_recreate_runs_compose_update_services(fake: FakeHost) -> None:
     assert fake.calls[-1] == ("compose.update_services", {"project": "ollama", "services": ["ollama"]})
 
 
+def test_the_reboot_asks_host_reboot(fake: FakeHost) -> None:
+    assert host(fake).reboot().ok and methods(fake) == ["host.reboot"]
+    fake.not_granted = {"host.reboot"}
+    refused = host(fake).reboot()
+    assert not refused.ok and "not granted" in refused.output
+
+
 def test_a_refused_fix_fails(fake: FakeHost) -> None:
     fake.not_granted = {"packages.upgrade"}
     executor = Executor(host(fake))
-    fix = action(FixKind.APT_UPGRADE, ("openssl",))
+    fix = action("host_packages", ("openssl",))
     outcome = executor.execute(fix, executor.prepare(fix))
     assert not outcome.ok and "not granted" in outcome.text
 
@@ -250,22 +219,23 @@ def test_the_project_grants_cover_each_request(fake: FakeHost, tmp_path: Path) -
     fake.run_output = [StreamData("stdout", trivy_report().encode())]
     scanner.scan(Target(id="up", kind=TargetKind.IMAGE, name="x", method=ScanMethod.REMOTE, digest_ref=f"x@{DIGEST}"))
     executor = Executor(access)
-    for fix in (action(FixKind.APT_UPGRADE, ("linux-image-generic",)), action(FixKind.REMOVE_OLD_KERNELS),
-                action(FixKind.PULL_RECREATE, targets=("image-ollama-ollama",))):
+    for fix in (action("kernel", ("linux-image-generic",)), action("old_kernels"),
+                action("rebuilt_image", targets=("image-ollama-ollama",))):
         executor.execute(fix, executor.prepare(fix))
+    assert access.reboot().ok
     granted = grants()
     specs = runs(fake)
     assert len(specs) == 4 and all(covered(spec, granted["containers.run"]) for spec in specs)
     assert set(methods(fake)) - {"containers.run"} <= set(granted)
     assert granted["compose.update_services"] == [{"project": "*"}]
-    assert "containers.read_file" not in granted              # the deployment project grants the route file
-    assert "containers.control" not in granted and "deploy.run_script" not in granted
+    assert granted["image.repository"] == "npstash/maya_cve_scanner"
+    assert "containers.read_file" not in granted and "containers.control" not in granted and "deploy.run_script" not in granted
 
 
 def compose(name: str) -> dict[str, object]:
     loaded = yaml.safe_load((PROJECT / name).read_text())
     assert isinstance(loaded, dict)
-    service = loaded["services"]["gustav_security_scanner"]
+    service = loaded["services"]["maya_cve_scanner"]
     assert isinstance(service, dict)
     return {str(k): v for k, v in service.items()}
 
@@ -278,8 +248,7 @@ def test_the_compose_file_has_no_docker_socket() -> None:
     assert service["read_only"] is True and "no-new-privileges:true" in security
     assert "group_add" not in service and "docker.sock" not in text and "DOCKER" not in text
     assert any(str(t).startswith("/tmp:") for t in tmpfs)
-    assert "gustav_security_scanner-trivy" in text and ".cache/gustav_security_scanner\"" not in text
-    assert not (PROJECT / "compose.docker-socket.yaml").exists()
+    assert "maya_cve_scanner-trivy" in text and ".cache/maya_cve_scanner\"" not in text
 
 
 def test_the_image_has_no_docker_cli() -> None:
@@ -287,11 +256,10 @@ def test_the_image_has_no_docker_cli() -> None:
     lines = dockerfile.splitlines()
     assert [line for line in lines if line.startswith("FROM ")] == ["FROM ${BASE_IMAGE}"]
     assert [line for line in lines if line.startswith("ARG BASE_IMAGE")] == [
-        line for line in lines if line.startswith("ARG BASE_IMAGE=ubuntu:")] + ["ARG BASE_IMAGE"]
-    assert "LABEL gustav.base.image=${BASE_IMAGE}" in lines
+        line for line in lines if line.startswith("ARG BASE_IMAGE=docker.io/library/ubuntu:")]
     assert "COPY --from" not in dockerfile and "docker-compose" not in dockerfile
 
 
 def test_folders_give_the_host_folder_of_the_trivy_cache() -> None:
-    found = Folders.from_env({"HOME": "/h", "GUSTAV_SECURITY_SCANNER_TRIVY_CACHE_DIR": "/c/gustav_security_scanner-trivy"})
-    assert found.trivy_cache == "/c/gustav_security_scanner-trivy" and found.cache == Path("/h/.cache/gustav_security_scanner")
+    found = Folders.from_env({"HOME": "/h", "MAYA_CVE_SCANNER_TRIVY_CACHE_DIR": "/c/maya_cve_scanner-trivy"})
+    assert found.trivy_cache == "/c/maya_cve_scanner-trivy" and found.cache == Path("/h/.cache/maya_cve_scanner")
