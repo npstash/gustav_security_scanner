@@ -1,19 +1,18 @@
 # Docker Compose of the security scanner. Portable: this file holds no host value.
-# prepare.sh copies this file into the deploy folder ${HOME}/containers/gustav_security_scanner/ and writes .env beside it.
-# The release gustav_security_scanner-vX.Y.Z replaces <version> with its version. The process runs as HOST_UID:HOST_GID
+# prepare.sh copies this file into the deploy folder ${HOME}/containers/maya_cve_scanner/ and writes .env beside it.
+# The release maya_cve_scanner-vX.Y.Z replaces <version> with its version. The process runs as HOST_UID:HOST_GID
 # of .env: the service user of the host (SERVICE_USER of config/service.env beside the override file), else the user
 # of prepare.sh.
 # The rootfs is read-only. HOME and /tmp are tmpfs; the folders below HOME are host folders.
 # Docker and the host: only the host operation service hostops. The container has no Docker socket.
-# The host mounts /run/gustav read-only with compose.override.yaml: the sockets of hostops and of the credential daemon.
-# The service is in the Docker network gustav of the gustav services. It reaches the Agent Broker there.
-# A host also adds the network of Mattermost with compose.override.yaml.
-name: gustav_security_scanner
+# The host mounts /run/maya read-only with compose.override.yaml: the sockets of hostops and of the credential daemon.
+# Mattermost reaches the service in the Docker network that a host adds with compose.override.yaml.
+name: maya_cve_scanner
 
 services:
-  gustav_security_scanner:
-    image: ghcr.io/npstash/gustav_security_scanner:<version>
-    container_name: gustav_security_scanner
+  maya_cve_scanner:
+    image: ghcr.io/npstash/maya_cve_scanner:<version>
+    container_name: maya_cve_scanner
     restart: unless-stopped
     init: true
     stop_grace_period: 20s
@@ -22,29 +21,29 @@ services:
     security_opt:
       - no-new-privileges:true
     environment:
-      HOME: /home/gustav_security_scanner
+      HOME: /home/maya_cve_scanner
       # The host folder of the Trivy cache. The Trivy container mounts it; this container does not.
-      GUSTAV_SECURITY_SCANNER_TRIVY_CACHE_DIR: ${HOST_CACHE_HOME:?run prepare.sh}/gustav_security_scanner-trivy
+      MAYA_CVE_SCANNER_TRIVY_CACHE_DIR: ${HOST_CACHE_HOME:?run prepare.sh}/maya_cve_scanner-trivy
     tmpfs:
-      - /home/gustav_security_scanner:uid=${HOST_UID},gid=${HOST_GID},mode=0700
+      - /home/maya_cve_scanner:uid=${HOST_UID},gid=${HOST_GID},mode=0700
       - /tmp:uid=${HOST_UID},gid=${HOST_GID},mode=0700
     volumes:
       # The configuration: config.yaml.
       - type: bind
-        source: ${HOST_CONFIG_HOME:?run prepare.sh}/gustav_security_scanner
-        target: /home/gustav_security_scanner/.config/gustav_security_scanner
+        source: ${HOST_CONFIG_HOME:?run prepare.sh}/maya_cve_scanner
+        target: /home/maya_cve_scanner/.config/maya_cve_scanner
         read_only: true
         bind:
           create_host_path: false
       # The state database and the Trivy reports of each run.
       - type: bind
-        source: ${HOST_DATA_HOME:?run prepare.sh}/gustav_security_scanner
-        target: /home/gustav_security_scanner/.local/share/gustav_security_scanner
+        source: ${HOST_DATA_HOME:?run prepare.sh}/maya_cve_scanner
+        target: /home/maya_cve_scanner/.local/share/maya_cve_scanner
         bind:
           create_host_path: false
       - type: bind
-        source: ${HOST_STATE_HOME:?run prepare.sh}/gustav_security_scanner
-        target: /home/gustav_security_scanner/.local/state/gustav_security_scanner
+        source: ${HOST_STATE_HOME:?run prepare.sh}/maya_cve_scanner
+        target: /home/maya_cve_scanner/.local/state/maya_cve_scanner
         bind:
           create_host_path: false
       # The daily scan runs at the local time of the host.
@@ -54,12 +53,3 @@ services:
         read_only: true
         bind:
           create_host_path: false
-    networks:
-      - gustav
-
-# The network of the gustav services. The first project that starts makes it. The other projects use it; Compose
-# warns that they did not make it. `docker compose down` removes it only in that first project and only when no
-# container uses it.
-networks:
-  gustav:
-    name: gustav

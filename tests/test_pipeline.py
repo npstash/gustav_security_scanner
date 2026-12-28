@@ -1,4 +1,4 @@
-"""A whole run with test doubles: scan, plan, classify, report, automatic fixes and approvals."""
+"""A whole run with test doubles: scan, solve, report, automatic fixes and approvals."""
 from __future__ import annotations
 
 import json
@@ -7,29 +7,20 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from fakes import FakeAsker, FakeHost, FakePoster, FakeRegistry, settings, trivy_report
+from fakes import FakeHost, FakePoster, FakeRegistry, make_pipeline, settings, trivy_report
 
-from gustav_security_scanner.approvals import Approvals
-from gustav_security_scanner.config import Folders, LimitSettings
-from gustav_security_scanner.host import ContainerRun
-from gustav_security_scanner.executor import Executor
-from gustav_security_scanner.lock import HostLock
-from gustav_security_scanner.mattermost import scan_label
-from gustav_security_scanner.models import ActionStatus, FixAction, FixKind, Impact, Risk
-from gustav_security_scanner.pipeline import Pipeline
-from gustav_security_scanner.planner import PlanError, Planner
-from gustav_security_scanner.runner import CommandResult
-from gustav_security_scanner.store import Store
+from maya_cve_scanner.approvals import Approvals
+from maya_cve_scanner.config import LimitSettings
+from maya_cve_scanner.host import ContainerRun
+from maya_cve_scanner.lock import HostLock
+from maya_cve_scanner.mattermost import scan_label
+from maya_cve_scanner.models import ActionStatus, FixAction, Impact, Risk
+from maya_cve_scanner.pipeline import Pipeline
+from maya_cve_scanner.runner import CommandResult
+from maya_cve_scanner.store import Store
 
 
-def agent_reply(text: str) -> str:
-    """The fake agent: it includes each candidate and keeps the rule values."""
-    data = json.loads(text[text.index('{\n "candidates"'):])
-    fixes = [{"candidate": c["key"], "summary": f"fix {c['kind']}", "effect": "e"} for c in data["candidates"]]
-    return json.dumps({"fixes": fixes})
-
-
-def make(tmp_path: Path, agent_ok: bool = True, dry: bool = True, poster: FakePoster | None = None,
+def make(tmp_path: Path, dry: bool = True, poster: FakePoster | None = None,
          running_kernel: str = "") -> tuple[Pipeline, Store, FakePoster, FakeHost]:
     """A pipeline with test doubles. A second pipeline with the same tmp_path and poster shares the state."""
     access = FakeHost()
@@ -44,14 +35,10 @@ def make(tmp_path: Path, agent_ok: bool = True, dry: bool = True, poster: FakePo
         return result(host if "rootfs" in run.args else image)
 
     access.scan = trivy
-    asker = FakeAsker(answer=agent_reply) if agent_ok else FakeAsker(*[PlanError("down")] * 10)
-    conf = settings(dry=dry)
-    folders = Folders(tmp_path / "c", tmp_path / "d", tmp_path / "s", tmp_path / "k", "/hc-trivy")
-    store = Store(folders.data / "state.db")
     poster = poster or FakePoster()
-    pipeline = Pipeline(access, conf, folders, store, poster, Planner(asker), Executor(access),
-                        HostLock(tmp_path / "host.lock"), FakeRegistry("sha256:" + "2" * 64),
-                        lambda: running_kernel)
+    pipeline, store, _ = make_pipeline(tmp_path=tmp_path, host=access, settings=settings(dry=dry),
+                                       registry=FakeRegistry("sha256:" + "2" * 64), poster=poster,
+                                       running_kernel=running_kernel)
     return pipeline, store, poster, access
 
 
@@ -84,9 +71,9 @@ def test_a_run_posts_the_summary_and_one_post_for_each_fix(tmp_path: Path) -> No
     assert f"Security scan {scan_label(run_id)} — 3 fixes available (dry run)" in summary and "Dry run" in summary
     # openssl: low impact -> automatic (a dry fix -> done); kernel: high impact; ollama: medium impact.
     done = store.by_status(ActionStatus.DONE)
-    assert [a.packages for a in done] == [("openssl",)]
+    assert [a.values for a in done] == [("openssl",)]
     awaiting = store.by_status(ActionStatus.AWAITING)
-    assert {a.kind for a in awaiting} == {FixKind.APT_UPGRADE, FixKind.PULL_RECREATE}
+    assert {a.solver for a in awaiting} == {"kernel", "rebuilt_image"}
     assert all(a.dry and a.token and a.post_id in poster.channel for a in awaiting)
     assert len(poster.messages) == 4                       # the summary and three fixes
     assert title(poster, awaiting[0].post_id) == f"[dry run] {awaiting[0].target_name} — {awaiting[0].summary}"
@@ -102,7 +89,7 @@ def test_the_summary_has_only_counts(tmp_path: Path) -> None:
     assert "Automatic (runs now): 🔴 1 critical\n" in summary  # openssl
     assert "Approve (service restart): 🟠 1 high\n" in summary  # ollama rebuilt upstream
     assert "Approve (reboot needed): 🟠 1 high\n" in summary  # kernel
-    assert "Manual" not in summary and "|" not in summary and "CVE" not in summary and "Agent" not in summary
+    assert "Manual" not in summary and "|" not in summary and "CVE" not in summary and "info" not in summary
     assert "@all" not in summary                           # the new critical fix is automatic
 
 
@@ -150,12 +137,12 @@ def test_a_second_run_keeps_the_waiting_requests(tmp_path: Path) -> None:
     assert all("actions" in poster.attachment(a.post_id) and a.post_id not in poster.replies for a in first)
 
 
-def test_a_request_with_another_fix_of_the_same_kind_says_superseded(tmp_path: Path) -> None:
+def test_a_request_with_another_fix_of_the_same_solver_says_superseded(tmp_path: Path) -> None:
     pipeline, store, poster, access = make(tmp_path)
     pipeline.run()
-    kernel = [a for a in store.by_status(ActionStatus.AWAITING) if a.kind is FixKind.APT_UPGRADE][0]
-    scan_host(access, trivy_report(("CVE-1", "openssl", "1", "2", "CRITICAL")))
-    pipeline.run()                                         # openssl is another apt fix of the host
+    kernel = [a for a in store.by_status(ActionStatus.AWAITING) if a.solver == "kernel"][0]
+    scan_host(access, trivy_report(("CVE-2", "linux-image-6.8-generic", "1", "3", "HIGH")))
+    pipeline.run()                                         # a newer version is another fix of the kernel
     assert title(poster, kernel.post_id) == f"[dry run] host — {kernel.summary}"
     assert text(poster, kernel.post_id).startswith("**Superseded at ") and "info:" not in text(poster, kernel.post_id)
     assert "actions" not in poster.attachment(kernel.post_id)
@@ -197,7 +184,7 @@ def click(store: Store, poster: FakePoster, pipeline: Pipeline, op: str, action_
 def test_unignore_puts_the_fix_back_into_its_first_state(tmp_path: Path) -> None:
     pipeline, store, poster, _ = make(tmp_path)
     pipeline.run()
-    kernel = [a for a in store.by_status(ActionStatus.AWAITING) if a.kind is FixKind.APT_UPGRADE][0]
+    kernel = [a for a in store.by_status(ActionStatus.AWAITING) if a.solver == "kernel"][0]
     first = poster.channel[kernel.post_id]
     click(store, poster, pipeline, "ignore", kernel.id)
     root = poster.attachment(kernel.post_id)
@@ -277,7 +264,7 @@ def test_a_dry_run_does_not_touch_the_normal_fixes(tmp_path: Path) -> None:
     dry.run()
     assert {a.post_id: poster.channel[a.post_id] for a in waiting} == before
     assert [a.id for a in store.by_status(ActionStatus.AWAITING, dry=False)] == [a.id for a in waiting]
-    pull = [a for a in waiting if a.kind is FixKind.PULL_RECREATE][0]
+    pull = [a for a in waiting if a.solver == "rebuilt_image"][0]
     click(store, poster, dry, "approve", pull.id)          # a normal fix runs its commands, also from a dry service
     dry.run_approved()
     assert dry_access.jobs == [("update-compose-services", "ollama", "ollama")]
@@ -303,12 +290,12 @@ def test_the_limit_keeps_the_most_severe_new_fixes(tmp_path: Path) -> None:
     pipeline._settings = replace(pipeline._settings, limits=LimitSettings(approve=1, manual=1))
     pipeline.run()
     waiting = store.by_status(ActionStatus.AWAITING)
-    assert [a.kind for a in waiting] == [FixKind.APT_UPGRADE]  # the kernel fix (impact high) before ollama
+    assert [a.solver for a in waiting] == ["kernel"]  # the kernel fix (impact high) before ollama
     summary = str(poster.messages[0]["text"])
     assert "Not posted (limit approve 1): 1 approve. A later scan posts them." in summary
     click(store, poster, pipeline, "ignore", waiting[0].id)
     pipeline.run()                                         # room again: the scan posts the other fix
-    assert [a.kind for a in store.by_status(ActionStatus.AWAITING)] == [FixKind.PULL_RECREATE]
+    assert [a.solver for a in store.by_status(ActionStatus.AWAITING)] == ["rebuilt_image"]
 
 
 def test_the_old_kernels_are_removed_automatically_without_a_reboot(tmp_path: Path) -> None:
@@ -318,7 +305,7 @@ def test_the_old_kernels_are_removed_automatically_without_a_reboot(tmp_path: Pa
         ("CVE-7", "linux-modules-7.0.0-43-generic", "7.0.0-43.43", "7.0.0-44.44", "HIGH")))
     pipeline.run()
     [fix] = store.by_status(ActionStatus.DONE)
-    assert fix.kind is FixKind.REMOVE_OLD_KERNELS and fix.summary.startswith("fix remove_old_kernels")
+    assert fix.solver == "old_kernels" and fix.summary.startswith("Remove the old kernels")
     assert len(fix.finding_keys) == 2 and not store.by_status(ActionStatus.AWAITING)
     assert access.jobs == [("autoremove-packages",)]
     assert "Automatic (runs now): 🟠 1 high" in str(poster.messages[0]["text"])
@@ -340,7 +327,7 @@ def test_a_run_replaces_the_summary_of_the_earlier_run_of_the_same_type(tmp_path
 
 def test_the_grouped_library_fixes_supersede_an_old_mixed_fix(tmp_path: Path) -> None:
     pipeline, store, poster, access = make(tmp_path)
-    access.add("gustav_security_scanner", "sha256:5", "gustav_security_scanner:latest", "gustav_security_scanner", "gustav_security_scanner")
+    access.add("maya_cve_scanner", "sha256:5", "maya_cve_scanner:latest", "maya_cve_scanner", "maya_cve_scanner")
     vuln = {"VulnerabilityID": "CVE-5", "PkgName": "requests", "InstalledVersion": "1", "FixedVersion": "2",
             "Severity": "HIGH"}
     local = json.dumps({"Results": [
@@ -348,18 +335,18 @@ def test_the_grouped_library_fixes_supersede_an_old_mixed_fix(tmp_path: Path) ->
         {"Target": "usr/local/bin/tool", "Type": "gobinary",
          "Vulnerabilities": [{**vuln, "VulnerabilityID": "CVE-6", "PkgName": "golang.org/x/net"}]}]})
     access.scan = lambda run: result(local if "--input" in run.args else json.dumps({"Results": []}))
-    target = "image-gustav_security_scanner-latest"
-    old = FixAction(id="old", run_id="r0", key=f"manual:{target}:libraries:000000000000", kind=FixKind.MANUAL,
-                    target_ids=(target,), packages=(), risk=Risk.HIGH, impact=Impact.HIGH, summary="mixed",
+    target = "image-maya_cve_scanner-latest"
+    old = FixAction(id="old", run_id="r0", key=f"own_libraries:{target}:python:000000000000", solver="own_libraries",
+                    target_ids=(target,), values=(), risk=Risk.HIGH, impact=Impact.HIGH, summary="mixed",
                     effect="e", manual_steps=(), finding_keys=(), status=ActionStatus.MANUAL,
-                    post_id=poster.post({"text": "old"}), dry=True, token="t")
+                    post_id=poster.post({"text": "old"}), dry=True, token="t", manual=True)
     store.add_action(old)
     pipeline.run()
     gone = store.get("old")
     assert gone is not None and gone.status is ActionStatus.SUPERSEDED
     manual = store.by_status(ActionStatus.MANUAL)
-    assert sorted(a.key.split(":")[2] for a in manual) == ["libraries", "libraries-go"]
-    go = next(a for a in manual if ":libraries-go:" in a.key)
+    assert sorted(a.key.split(":")[2] for a in manual) == ["go", "python"]
+    go = next(a for a in manual if ":go:" in a.key)
     assert "`/usr/local/bin/tool`" in go.manual_steps[0]
 
 

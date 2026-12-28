@@ -1,6 +1,7 @@
 """Docker and the host for the scanner: the interface, and the data that its implementations give.
 
-The implementation is hostops.HostopsHost: the host operation service hostops of the host. The container has no Docker CLI and no Docker socket. The tests use a fake of the interface.
+The implementation is hostops.HostopsHost: the host operation service hostops of the host. The container has no
+Docker CLI and no Docker socket. The tests use a fake of the interface.
 """
 from __future__ import annotations
 
@@ -25,7 +26,6 @@ class ContainerInfo:
     image_ref: str  # the reference of the container, e.g. ollama/ollama:latest; empty if Docker gives only the ID
     image_id: str
     labels: dict[str, str]
-    ports: tuple[str, ...]  # the published ports, e.g. 0.0.0.0:4096, or "host network"
 
 
 @dataclass(frozen=True)
@@ -61,7 +61,7 @@ class ContainerRun:
 class StepResult:
     returncode: int
     output: str  # the end of the output, for a report
-    lines: tuple[str, ...] = ()  # the report lines of a step that did not fail; empty: "ok: <display>"
+    reboot_required: bool | None = None  # what apt reports after a step that did not fail; None: not an apt step
 
     @property
     def ok(self) -> bool:
@@ -80,7 +80,10 @@ class Step:
 
     def report(self, result: StepResult) -> tuple[str, ...]:
         """The output lines of a step that did not fail."""
-        return result.lines or (f"ok: {self.display}",)
+        done = f"ok: {self.display}"
+        if result.reboot_required is None:
+            return (done,)
+        return (done, "A reboot is necessary." if result.reboot_required else "No reboot is necessary.")
 
 
 @dataclass(frozen=True)
@@ -90,9 +93,6 @@ class ComposeServices:
 
     project: str
     services: tuple[str, ...]
-
-
-REBOOT_LINES = ("No reboot is necessary.", "A reboot is necessary.")
 
 
 class HostAccess(ABC):
@@ -111,10 +111,6 @@ class HostAccess(ABC):
         """Run the container and wait. A refusal or an error is a result with a non-zero return code."""
 
     @abstractmethod
-    def read_container_file(self, container: str, path: str) -> CommandResult:
-        """The content of a file in a running container, as stdout."""
-
-    @abstractmethod
     def upgrade_steps(self, packages: tuple[str, ...], autoremove: bool) -> list[Step]:
         """apt-get update and the upgrade of the packages; with `autoremove`, then apt-get autoremove --purge.
 
@@ -131,3 +127,7 @@ class HostAccess(ABC):
     @abstractmethod
     def compose_steps(self, project: ComposeServices) -> list[Step]:
         """docker compose pull, then up, of the services of one project."""
+
+    @abstractmethod
+    def reboot(self) -> StepResult:
+        """Ask for a reboot of the host. It starts a few seconds after the answer."""

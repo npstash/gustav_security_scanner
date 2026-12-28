@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .jsonutil import str_list
-from .models import ActionStatus, FixAction, FixKind, Impact, Risk
+from .models import ActionStatus, FixAction, Impact, RebootChoice, Risk
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (
@@ -28,9 +28,9 @@ CREATE TABLE IF NOT EXISTS actions (
     id TEXT PRIMARY KEY,
     run_id TEXT NOT NULL,
     key TEXT NOT NULL,
-    kind TEXT NOT NULL,
+    solver TEXT NOT NULL,
     target_ids TEXT NOT NULL,
-    packages TEXT NOT NULL,
+    solver_values TEXT NOT NULL,
     risk TEXT NOT NULL,
     impact TEXT NOT NULL,
     summary TEXT NOT NULL,
@@ -42,7 +42,8 @@ CREATE TABLE IF NOT EXISTS actions (
     approved_by TEXT NOT NULL DEFAULT '',
     result TEXT NOT NULL DEFAULT '',
     updated TEXT NOT NULL,
-    remark TEXT NOT NULL DEFAULT '',
+    manual INTEGER NOT NULL DEFAULT 0,
+    reboot INTEGER NOT NULL DEFAULT 0,
     post_id TEXT NOT NULL DEFAULT '',
     target_name TEXT NOT NULL DEFAULT '',
     target_text TEXT NOT NULL DEFAULT '',
@@ -50,15 +51,16 @@ CREATE TABLE IF NOT EXISTS actions (
     dry INTEGER NOT NULL DEFAULT 0,
     status_line TEXT NOT NULL DEFAULT '',
     approved_line TEXT NOT NULL DEFAULT '',
-    description_post_id TEXT NOT NULL DEFAULT ''
+    description_post_id TEXT NOT NULL DEFAULT '',
+    reboot_choice TEXT NOT NULL DEFAULT '',
+    reboot_at TEXT NOT NULL DEFAULT '',
+    boot_id TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS actions_key ON actions(key);
 CREATE INDEX IF NOT EXISTS actions_status ON actions(status);
 """
 
-
-SCHEMA_VERSION = 1
-"""The PRAGMA user_version of the current schema. Version 1: no fix of the old kind aio_update."""
+SCHEMA_VERSION = 1  # the PRAGMA user_version of the database
 
 
 class StoreError(RuntimeError):
@@ -75,28 +77,11 @@ class Store:
         self._lock = threading.Lock()
         self._db = sqlite3.connect(str(path), check_same_thread=False, isolation_level=None)
         self._db.execute("PRAGMA journal_mode=WAL")
+        version = int(self._db.execute("PRAGMA user_version").fetchone()[0])
+        if version not in (0, SCHEMA_VERSION):
+            raise StoreError(f"{path} has the schema version {version}, not {SCHEMA_VERSION}")
         self._db.executescript(SCHEMA)
-        for table in ("runs", "actions"):
-            columns = {row[1] for row in self._db.execute(f"PRAGMA table_info({table})").fetchall()}
-            if "dry" not in columns:
-                raise StoreError(f"{path} has an old schema: delete it, then start again")
-            if table == "actions" and "approved_line" not in columns:
-                self._db.execute("ALTER TABLE actions ADD COLUMN approved_line TEXT NOT NULL DEFAULT ''")
-        self._migrate()
-
-    def _migrate(self) -> None:
-        """Bring an older state.db to SCHEMA_VERSION, in one transaction. A current state.db stays as it is."""
-        row = self._db.execute("PRAGMA user_version").fetchone()
-        if row is not None and int(row[0]) >= SCHEMA_VERSION:
-            return
-        self._db.execute("BEGIN IMMEDIATE")
-        try:
-            self._db.execute("DELETE FROM actions WHERE kind = 'aio_update'")
-            self._db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
-        except BaseException:
-            self._db.execute("ROLLBACK")
-            raise
-        self._db.execute("COMMIT")
+        self._db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
     def open_by_key(self, key: str, dry: bool) -> FixAction | None:
         """The fix with this key that waits for an approval or for a person, if there is one."""
@@ -179,16 +164,18 @@ class Store:
     def add_action(self, action: FixAction) -> None:
         with self._lock:
             self._db.execute(
-                "INSERT INTO actions(id, run_id, key, kind, target_ids, packages, risk, impact, summary, effect,"
-                " manual_steps, finding_keys, status, token, approved_by, result, updated, remark, post_id, target_name,"
-                " target_text, dry, status_line, approved_line, description_post_id)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (action.id, action.run_id, action.key, action.kind.value, json.dumps(list(action.target_ids)),
-                 json.dumps(list(action.packages)), action.risk.value, action.impact.value, action.summary,
+                "INSERT INTO actions(id, run_id, key, solver, target_ids, solver_values, risk, impact, summary, effect,"
+                " manual_steps, finding_keys, status, token, approved_by, result, updated, manual, reboot, post_id,"
+                " target_name, target_text, dry, status_line, approved_line, description_post_id, reboot_choice,"
+                " reboot_at, boot_id)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (action.id, action.run_id, action.key, action.solver, json.dumps(list(action.target_ids)),
+                 json.dumps(list(action.values)), action.risk.value, action.impact.value, action.summary,
                  action.effect, json.dumps(list(action.manual_steps)), json.dumps(list(action.finding_keys)),
-                 action.status.value, action.token, action.approved_by, action.result, now(), action.remark,
-                 action.post_id, action.target_name, action.target_text, int(action.dry), action.status_line,
-                 action.approved_line, action.description_post_id))
+                 action.status.value, action.token, action.approved_by, action.result, now(), int(action.manual),
+                 int(action.reboot), action.post_id, action.target_name, action.target_text, int(action.dry),
+                 action.status_line, action.approved_line, action.description_post_id, action.reboot_choice.value,
+                 action.reboot_at, action.boot_id))
 
     def get(self, action_id: str) -> FixAction | None:
         with self._lock:
@@ -215,7 +202,8 @@ class Store:
         return _action(row) if row is not None else None
 
     def transition(self, action_id: str, old: tuple[ActionStatus, ...], new: ActionStatus,
-                   approved_by: str | None = None, result: str | None = None) -> bool:
+                   approved_by: str | None = None, result: str | None = None,
+                   reboot_choice: RebootChoice | None = None) -> bool:
         """Set the status if the current status is one of `old`. True if the status changed."""
         marks = ",".join("?" for _ in old)
         sets = ["status = ?", "updated = ?"]
@@ -226,10 +214,18 @@ class Store:
         if result is not None:
             sets.append("result = ?")
             values.append(result[:4000])
+        if reboot_choice is not None:
+            sets.append("reboot_choice = ?")
+            values.append(reboot_choice.value)
         with self._lock:
             cursor = self._db.execute(f"UPDATE actions SET {', '.join(sets)} WHERE id = ? AND status IN ({marks})",
                                       (*values, action_id, *(s.value for s in old)))
             return cursor.rowcount == 1
+
+    def set_reboot(self, action_id: str, at: str, boot_id: str) -> None:
+        """The time of the reboot, and the boot in which the commands ran."""
+        with self._lock:
+            self._db.execute("UPDATE actions SET reboot_at = ?, boot_id = ? WHERE id = ?", (at, boot_id, action_id))
 
     def reset(self, action_id: str, old: ActionStatus, first: ActionStatus) -> bool:
         """Put the fix back into its first state: no approval, no status line, no description reply."""
@@ -241,24 +237,25 @@ class Store:
             return cursor.rowcount == 1
 
 
-_COLUMNS = ("id, run_id, key, kind, target_ids, packages, risk, impact, summary, effect, manual_steps, finding_keys,"
-            " status, token, approved_by, result, remark, post_id, approved_at, target_name, target_text, dry,"
-            " status_line, approved_line, description_post_id")
+_COLUMNS = ("id, run_id, key, solver, target_ids, solver_values, risk, impact, summary, effect, manual_steps, finding_keys,"
+            " status, token, approved_by, result, manual, reboot, post_id, approved_at, target_name, target_text, dry,"
+            " status_line, approved_line, description_post_id, reboot_choice, reboot_at, boot_id")
 
 
 def _action(row: tuple[str | int, ...]) -> FixAction:
-    (action_id, run_id, key, kind, target_ids, packages, risk, impact, summary, effect, steps, findings, status,
-     token, approved_by, result, remark, post_id, approved_at, target_name, target_text, dry, status_line,
-     approved_line, description_post_id) = row
+    (action_id, run_id, key, solver, target_ids, solver_values, risk, impact, summary, effect, steps, findings, status,
+     token, approved_by, result, manual, reboot, post_id, approved_at, target_name, target_text, dry, status_line,
+     approved_line, description_post_id, reboot_choice, reboot_at, boot_id) = row
     return FixAction(
-        id=str(action_id), run_id=str(run_id), key=str(key), kind=FixKind(kind),
+        id=str(action_id), run_id=str(run_id), key=str(key), solver=str(solver),
         target_ids=tuple(str_list(json.loads(str(target_ids)), "target_ids")),
-        packages=tuple(str_list(json.loads(str(packages)), "packages")),
+        values=tuple(str_list(json.loads(str(solver_values)), "solver_values")),
         risk=Risk(risk), impact=Impact(impact), summary=str(summary), effect=str(effect),
         manual_steps=tuple(str_list(json.loads(str(steps)), "manual_steps")),
         finding_keys=tuple(str_list(json.loads(str(findings)), "finding_keys")),
         status=ActionStatus(status), token=str(token), approved_by=str(approved_by), result=str(result),
-        remark=str(remark), post_id=str(post_id), approved_at=str(approved_at), target_name=str(target_name),
+        manual=bool(manual), reboot=bool(reboot), post_id=str(post_id), approved_at=str(approved_at), target_name=str(target_name),
         target_text=str(target_text), dry=bool(dry), status_line=str(status_line), approved_line=str(approved_line),
-        description_post_id=str(description_post_id),
+        description_post_id=str(description_post_id), reboot_choice=RebootChoice(reboot_choice),
+        reboot_at=str(reboot_at), boot_id=str(boot_id),
     )

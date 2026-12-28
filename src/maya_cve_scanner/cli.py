@@ -1,13 +1,12 @@
 """Command line of the service.
 
-    python -m gustav_security_scanner serve   the daily scan, the approval listener and the fix worker (default)
-    python -m gustav_security_scanner scan [--model ID] [--dry-run]
+    python -m maya_cve_scanner serve   the daily scan, the approval listener and the fix worker (default)
+    python -m maya_cve_scanner scan [--dry-run]
                                        one scan run now, with the reports and the automatic fixes; then stop.
-                                       --model: another model of planner.models for this run.
                                        --dry-run: this run makes dry fixes; they run no command.
                                        The approvals go to the listener of the running service.
-    python -m gustav_security_scanner check   load the configuration and the secret; post nothing
-    python -m gustav_security_scanner clear   delete each post of the bot in the channel; the state database stays
+    python -m maya_cve_scanner check   load the configuration and the secret; post nothing
+    python -m maya_cve_scanner clear   delete each post of the bot in the channel; the state database stays
 """
 from __future__ import annotations
 
@@ -16,31 +15,32 @@ from dataclasses import replace
 import logging
 import signal
 import sys
+import threading
 from types import FrameType
 
-from gustav_hostops_client import hostops_client
+from maya_hostops_client import hostops_client
 from maya_creds import CredentialStore, CredentialStoreError, CredentialStoreFactory
 
-from .config import BROKER_PASSWORD, BROKER_USERNAME, ConfigError, Credentials, Folders, Settings, environment, load
+from .config import ConfigError, Credentials, Folders, Settings, environment, load
 from .executor import Executor
+from .fixposts import FixPosts
 from .hostops import HostopsHost
 from .lock import HostLock
 from .mattermost import ApiPoster, PostError
 from .pipeline import Pipeline
-from .broker import BrokerAsker
-from .planner import Planner
+from .reboots import Reboots
 from .registry import HttpRegistry
 from .service import Service
 from .store import Store, StoreError
 
-log = logging.getLogger("gustav_security_scanner")
+log = logging.getLogger("maya_cve_scanner")
 
 
 def _logging(level: str, folders: Folders | None) -> None:
     handlers: list[logging.Handler] = [logging.StreamHandler(sys.stderr)]
     if folders is not None:
         folders.state.mkdir(parents=True, exist_ok=True)
-        handlers.append(logging.FileHandler(folders.state / "gustav_security_scanner.log", encoding="utf-8"))
+        handlers.append(logging.FileHandler(folders.state / "maya_cve_scanner.log", encoding="utf-8"))
     logging.basicConfig(level=level, handlers=handlers, force=True,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -59,36 +59,32 @@ def read_secret(credentials_store: CredentialStore, creds: Credentials, name: st
 
 
 def _build(settings: Settings, folders: Folders,
-           credentials_store: CredentialStore) -> tuple[Store, Pipeline, ApiPoster]:
+           credentials_store: CredentialStore) -> tuple[Store, Pipeline, ApiPoster, Reboots]:
     creds = settings.credentials
     mm = settings.mattermost
     poster = ApiPoster(mm.base_url, read_secret(credentials_store, creds, mm.token_secret), mm.channel)
     log.info("host access: hostops at %s", settings.docker.hostops)
     host = HostopsHost(hostops_client(settings.docker.hostops))
     store = Store(folders.data / "state.db")
-    pipeline = Pipeline(host, settings, folders, store, poster,
-                        Planner(BrokerAsker(settings.planner, read_secret(credentials_store, creds, BROKER_USERNAME),
-                                            read_secret(credentials_store, creds, BROKER_PASSWORD)),
-                                settings.planner.batch),
-                        Executor(host),
-                        HostLock(folders.data / "host.lock"), HttpRegistry())
-    return store, pipeline, poster
+    lock = HostLock(folders.data / "host.lock")
+    posts = FixPosts(store=store, poster=poster, callback_url=mm.callback_url, reboot_time=settings.reboot_time)
+    order = threading.Lock()
+    reboots = Reboots(host=host, store=store, posts=posts, lock=lock, order=order, hour=settings.reboot_time[0],
+                      minute=settings.reboot_time[1])
+    pipeline = Pipeline(host=host, settings=settings, folders=folders, store=store, fix_posts=posts,
+                        executor=Executor(host=host), lock=lock, order=order, registry=HttpRegistry(), reboots=reboots)
+    return store, pipeline, poster, reboots
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="gustav_security_scanner")
+    parser = argparse.ArgumentParser(prog="maya_cve_scanner")
     parser.add_argument("command", nargs="?", default="serve", choices=["serve", "scan", "check", "clear"])
-    parser.add_argument("--model", help="scan: the planner model of this run (agent:model), one of planner.models")
     parser.add_argument("--dry-run", action="store_true", help="scan: make dry fixes in this run; they run no command")
     args = parser.parse_args(argv)
     folders = Folders.from_env(environment())
     _logging("INFO", None)
     try:
         settings = load(folders)
-        if args.model is not None:
-            if args.command != "scan":
-                raise ConfigError("--model works only with scan")
-            settings = replace(settings, planner=settings.planner.choose(args.model))
         if args.dry_run:
             if args.command != "scan":
                 raise ConfigError("--dry-run works only with scan")
@@ -96,7 +92,7 @@ def main(argv: list[str] | None = None) -> int:
         _logging(settings.log_level, folders)
         credentials_store = CredentialStoreFactory.default(socket=settings.credentials.socket)
         preload(credentials_store, settings.credentials)
-        store, pipeline, poster = _build(settings, folders, credentials_store)
+        store, pipeline, poster, reboots = _build(settings, folders, credentials_store)
     except (ConfigError, CredentialStoreError, PostError, StoreError, OSError) as exc:
         log.error("start failed: %s", exc)
         return 1
@@ -120,7 +116,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "scan":
         pipeline.run()
         return 0
-    service = Service(settings, store, pipeline, poster)
+    service = Service(settings, store, pipeline, poster, reboots)
 
     def stop(signum: int, frame: FrameType | None) -> None:
         log.info("stop (signal %d)", signum)

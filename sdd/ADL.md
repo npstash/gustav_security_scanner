@@ -164,3 +164,18 @@
 - 20261221-02 Nestor e6d34e76fdd0 The planner reaches the Agent Broker by its container name with plain HTTP and no certificate; this replaces 20261128-01
 - 20261222-01 Nestor 5c0238836371 The exposure check reads the dynamic configuration file of Traefik through hostops; Caddy is not supported
 - 20261222-02 Nestor 3463b2b3da8f The service uses maya-creds in place of maya-auth: the wheel maya-creds, the import maya_creds, the credential daemon maya-creds-vaultkeeper-daemon and its grants files; no old name is accepted
+- 20261228-01 Nestor 7c799a07f11d The project moves to the group maya with the new name maya_cve_scanner; the image, the container, the folders and the environment variables use it; the scanner is no part of a bundle and has its own deployment
+- 20261228-02 Nestor 7c799a07f11d The scanner uses no agent: the Agent Broker client, the plan, the exposure and their settings and secrets are removed; this replaces 20261214-01, 20261221-02 and 20261222-01
+- 20261228-03 Opus-5.6/Nestor 7c799a07f11d Each type of fix is one solver, a module in src/maya_cve_scanner/solvers/, with its findings, its description and its commands or manual steps; a fixed list in the code names the solvers
+- 20261228-04 Opus-5.6/Nestor 7c799a07f11d The solvers get the findings in the fixed order of the list; the first solver that takes a finding gets it; the solvers with commands come before the manual solvers
+- 20261228-05 Opus-5.6/Nestor 7c799a07f11d Only the low-impact fixes run without an approval: normal apt packages and the removal of old kernels
+- 20261228-06 Nestor 7c799a07f11d A fix that needs a reboot has three approvals: Approve, Approve and reboot now, Approve and reboot at the time of reboot_time, by default 03:00 local time
+- 20261228-07 Opus-5.6/Nestor 7c799a07f11d A scheduled reboot installs the packages immediately and only the reboot waits; the waiting fixes share one reboot; the host reboots only if the commands succeeded and apt reports a necessary reboot; the boot ID shows the restart
+- 20261228-08 Opus-5.6 7c799a07f11d A scheduled reboot that is more than 30 minutes late moves to the next reboot time; a host that does not restart in 15 minutes fails the fix; no scan and no fix starts in the 60 seconds after the request
+- 20261228-09 Opus-5.6/Nestor 7c799a07f11d The Mattermost posts have no hidden structured data for an agent
+- 20261228-10 Opus-5.6/Nestor 7c799a07f11d The release workflow signs the image with a GitHub artifact attestation; the grants files name the repository that signs the image; hostops and the credential daemon check it
+- 20261228-11 Opus-5.6/Nestor 7c799a07f11d The labels org.opencontainers.image.base.name and org.opencontainers.image.base.digest name the base image; this replaces the label of 20261129-16
+- 20261228-12 Opus-5.6/Nestor 7c799a07f11d The fix of an own image is a new release, then the new version in the deployment project, then the deployment; this replaces 20261205-01
+- 20261228-13 Opus-5.6 7c799a07f11d An image of deployment.local_images is an own image, also with a digest reference of its registry
+- 20261228-14 Opus-5.6/Nestor 7c799a07f11d No earlier state is kept: the state database has a new schema without a migration, and the next scan finds the problems again
+- 20261228-15 Opus-5.6 7c799a07f11d prepare.sh writes the grants files and the attestation into grants/<service>/ of the deploy folder

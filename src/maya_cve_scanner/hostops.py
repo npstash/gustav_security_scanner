@@ -7,17 +7,16 @@ The methods of the scanner:
 
 - inventory: ``containers.list`` and ``images.list``;
 - Trivy: ``containers.run``; an image mount source ``image:<id>`` gives the image as a tar file;
-- exposure: ``containers.read_file``;
-- fixes: ``packages.upgrade``, ``packages.autoremove`` and ``compose.update_services``.
+- fixes: ``packages.upgrade``, ``packages.autoremove``, ``compose.update_services`` and ``host.reboot``.
 """
 from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Mapping
 
-from gustav_hostops_client import HostOps, HostOpsError, JobResult, Mount, PackageJobResult, RunSpec
+from maya_hostops_client import HostOps, HostOpsError, JobResult, Mount, PackageJobResult, RunSpec
 
-from .host import (REBOOT_LINES, ComposeServices, ContainerInfo, ContainerRun, HostAccess, HostError, ImageInfo,
+from .host import (ComposeServices, ContainerInfo, ContainerRun, HostAccess, HostError, ImageInfo,
                    Step, StepResult)
 from .runner import CommandResult
 
@@ -52,19 +51,7 @@ def container_info(item: object) -> ContainerInfo:
     image_ref = _text(item.get("Image"))
     if image_ref == image_id or image_ref.startswith("sha256:"):
         image_ref = ""
-    host_config = item.get("HostConfig")
-    ports: list[str] = []
-    if isinstance(host_config, Mapping) and host_config.get("NetworkMode") == "host":
-        ports = ["host network"]
-    else:
-        raw_ports = item.get("Ports")
-        for port in raw_ports if isinstance(raw_ports, (list, tuple)) else []:
-            if isinstance(port, Mapping):
-                public = port.get("PublicPort")
-                if isinstance(public, int) and not isinstance(public, bool) and public > 0:
-                    ports.append(f"{_text(port.get('IP')) or '0.0.0.0'}:{public}")
-    return ContainerInfo(name=name, image_ref=image_ref, image_id=image_id, labels=_labels(item.get("Labels")),
-                         ports=tuple(ports))
+    return ContainerInfo(name=name, image_ref=image_ref, image_id=image_id, labels=_labels(item.get("Labels")))
 
 
 def _texts(value: object) -> tuple[str, ...]:
@@ -111,14 +98,6 @@ class HostopsHost(HostAccess):
         return CommandResult(argv, output.exit_code, output.stdout.decode("utf-8", "replace"),
                              output.stderr.decode("utf-8", "replace"))
 
-    def read_container_file(self, container: str, path: str) -> CommandResult:
-        argv = ("hostops", "containers.read_file", container, path)
-        try:
-            data = self._client.containers_read_file(container, path)
-        except HostOpsError as exc:
-            return CommandResult(argv, ERROR_CODE, "", str(exc))
-        return CommandResult(argv, 0, data.decode("utf-8", "replace"), "")
-
     @staticmethod
     def _job(call: Callable[[], JobResult], display: str, report_reboot: bool) -> Step:
         """A host job of hostops: its exit code, its output and, for apt, if a reboot is necessary."""
@@ -130,8 +109,7 @@ class HostopsHost(HostAccess):
                 return StepResult(ERROR_CODE, str(exc))
             if result.exit_code != 0 or not report_reboot:
                 return StepResult(result.exit_code, result.output)
-            reboot = isinstance(result, PackageJobResult) and result.reboot_required
-            return StepResult(0, result.output, (f"ok: {display}", REBOOT_LINES[1] if reboot else REBOOT_LINES[0]))
+            return StepResult(0, result.output, isinstance(result, PackageJobResult) and result.reboot_required)
 
         return Step(display=display, run=run)
 
@@ -153,3 +131,10 @@ class HostopsHost(HostAccess):
         return [self._job(lambda: self._client.compose_update_services(project.project, project.services),
                           f"hostops compose.update_services: project {project.project}, services {services} "
                           f"(docker compose pull, then up --detach --no-deps)", report_reboot=False)]
+
+    def reboot(self) -> StepResult:
+        try:
+            result = self._client.host_reboot()
+        except HostOpsError as exc:
+            return StepResult(ERROR_CODE, str(exc))
+        return StepResult(result.exit_code, result.output)

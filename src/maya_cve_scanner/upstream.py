@@ -1,7 +1,7 @@
 """What the registry offers for an image with fixable findings: the same tag rebuilt, or a newer tag.
 
 A Trivy scan of the new image shows which findings it fixes. A new image that fixes nothing gives no fix.
-For a local image, the registry gives the current digest of the tag of its base image. This digest is not scanned.
+For an own image, the registry gives the current digest of the tag of its base image. This digest is not scanned.
 """
 from __future__ import annotations
 
@@ -77,9 +77,9 @@ class UpstreamChecker:
 
 @dataclass(frozen=True)
 class BaseImageCheck:
-    """The base image of a local image (its label gustav.base.image), and the current digest of its tag."""
+    """The base image of an own image (from its labels), and the current digest of its tag."""
 
-    reference: str  # the value of the label, e.g. ubuntu:26.04@sha256:...
+    reference: str  # the name and the digest of the labels, e.g. ubuntu:26.04@sha256:...
     image: ImageName | None
     pinned: str  # the digest of the label
     current: str  # the digest of the tag in the registry; empty if unknown

@@ -1,5 +1,20 @@
 # Releases
 
+## 0.0.8 — 2026-12-28 — 7c799a07f11d
+
+### Functional changes
+- The project has the new name maya_cve_scanner. The image is `ghcr.io/npstash/maya_cve_scanner`. The service, its folders and its environment variables use the name.
+- The service does not use the Agent Broker. The setting `planner`, the option `--model` and the secrets of the broker are removed.
+- The service does not read the routes of Traefik. The setting `exposure` is removed.
+- Each low-impact fix runs automatically. Each type of fix is one solver.
+- A fix that needs a reboot has the buttons "Approve and reboot now" and "Approve and reboot at 03:00". The setting `reboot_time` gives the time.
+- An image of `deployment.local_images` is an own image, also from a registry. Its steps start with a new release.
+- The base image comes from the labels `org.opencontainers.image.base.name` and `org.opencontainers.image.base.digest`.
+- The state database has a new schema. Delete the `state.db` of an earlier version.
+- The service needs maya-hostops 0.0.4. It uses `/run/maya/hostops.sock` by default.
+- The release holds `image-signature.json`, the attestation of the image. `prepare.sh` writes it and the grants files into `grants/maya_cve_scanner/` of the deploy folder.
+- The container is not in the Docker network `gustav`.
+
 ## 0.0.7 — 2026-12-22 — 3463b2b3da8f
 
 ### Functional changes

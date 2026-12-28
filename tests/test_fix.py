@@ -9,23 +9,24 @@ from pathlib import Path
 
 import pytest
 import yaml
-from fakes import FakeHost, FakePoster, settings
+from fakes import FakeHost, FakePoster
 
-from gustav_security_scanner.approvals import Approvals
-from gustav_security_scanner.config import ConfigError, parse
-from gustav_security_scanner.executor import Executor, FixError
-from gustav_security_scanner.fixposts import FixPosts
-from gustav_security_scanner.mattermost import ApiPoster
-from gustav_security_scanner.models import ActionStatus, FixAction, FixKind, Impact, Risk
-from gustav_security_scanner.service import next_run
-from gustav_security_scanner.store import Store, StoreError
+from maya_cve_scanner.approvals import Approvals
+from maya_cve_scanner.config import ConfigError, parse
+from maya_cve_scanner.executor import Executor
+from maya_cve_scanner.fixposts import FixPosts
+from maya_cve_scanner.mattermost import ApiPoster
+from maya_cve_scanner.models import ActionStatus, FixAction, Impact, RebootChoice, Risk
+from maya_cve_scanner.reboots import next_time
+from maya_cve_scanner.solvers import FixError
+from maya_cve_scanner.store import Store, StoreError
 
 
-def action(kind: FixKind = FixKind.APT_UPGRADE, packages: tuple[str, ...] = ("openssl",),
+def action(solver: str = "host_packages", packages: tuple[str, ...] = ("openssl",),
            status: ActionStatus = ActionStatus.AWAITING, targets: tuple[str, ...] = ("host",),
            action_id: str = "a1", token: str = "tok", dry: bool = False) -> FixAction:
-    return FixAction(id=action_id, run_id="r1", key=f"k-{action_id}", kind=kind, target_ids=targets,
-                     packages=packages, risk=Risk.HIGH, impact=Impact.MEDIUM, summary="s", effect="e",
+    return FixAction(id=action_id, run_id="r1", key=f"k-{action_id}", solver=solver, manual=status is ActionStatus.MANUAL, target_ids=targets,
+                     values=packages, risk=Risk.HIGH, impact=Impact.MEDIUM, summary="s", effect="e",
                      manual_steps=(), finding_keys=(), status=status, token=token, post_id=f"post-{action_id}",
                      dry=dry)
 
@@ -37,7 +38,7 @@ def executor(host: FakeHost | None = None) -> Executor:
 def test_apt_fix_runs_only_the_upgrade_of_the_packages() -> None:
     host = FakeHost(reboot_required=True)
     fix = executor(host)
-    outcome = fix.execute(action(), fix.steps(action(), []))
+    outcome = fix.execute(action(), fix.prepare(action()))
     assert outcome.ok, outcome.text
     assert host.jobs == [("upgrade-packages", "openssl")]
     assert outcome.text.splitlines()[-1] == "A reboot is necessary."
@@ -46,37 +47,37 @@ def test_apt_fix_runs_only_the_upgrade_of_the_packages() -> None:
 def test_a_kernel_fix_runs_autoremove_and_other_apt_fixes_do_not() -> None:
     host = FakeHost()
     fix = executor(host)
-    kernel = action(packages=("linux-generic", "linux-image-generic"))
-    outcome = fix.execute(kernel, fix.steps(kernel, []))
+    kernel = action("kernel", packages=("linux-generic", "linux-image-generic"))
+    outcome = fix.execute(kernel, fix.prepare(kernel))
     assert host.jobs == [("upgrade-packages", "linux-generic", "linux-image-generic"), ("autoremove-packages",)]
     assert outcome.ok and sum("reboot" in line for line in outcome.text.splitlines()) == 1
-    assert len(executor().steps(action(packages=("openssl",)), [])) == 1
+    assert len(executor().prepare(action(packages=("openssl",)))) == 1
 
 
 def test_remove_old_kernels_runs_autoremove() -> None:
     host = FakeHost()
     fix = executor(host)
-    old = action(FixKind.REMOVE_OLD_KERNELS, ())
-    assert fix.execute(old, fix.steps(old, [])).ok and host.jobs == [("autoremove-packages",)]
+    old = action("old_kernels", ())
+    assert fix.execute(old, fix.prepare(old)).ok and host.jobs == [("autoremove-packages",)]
 
 
 def test_a_failed_step_stops_the_fix() -> None:
     host = FakeHost(job_exit_code=100)
     fix = executor(host)
-    kernel = action(packages=("linux-generic",))
-    outcome = fix.execute(kernel, fix.steps(kernel, []))
+    kernel = action("kernel", packages=("linux-generic",))
+    outcome = fix.execute(kernel, fix.prepare(kernel))
     assert not outcome.ok and outcome.text.startswith("failed (100): upgrade-packages")
     assert host.jobs == [("upgrade-packages", "linux-generic")]       # no autoremove after the failure
 
 
 def test_apt_fix_refuses_a_bad_package_name() -> None:
     with pytest.raises(FixError):
-        executor().steps(action(packages=("openssl; rm -rf /",)), [])
+        executor().prepare(action(packages=("openssl; rm -rf /",)))
 
 
 def test_apt_fix_refuses_an_empty_package_list() -> None:
     with pytest.raises(FixError, match="no packages"):
-        executor().steps(action=action(packages=()), targets=[])
+        executor().prepare(action(packages=()))
 
 
 def test_a_dry_fix_runs_no_command() -> None:
@@ -95,7 +96,7 @@ def test_pull_recreate_uses_the_compose_labels_of_the_current_containers() -> No
     host.add("ollama-web", "sha256:1", "ollama/ollama", "ollama", "web")
     host.add("other", "sha256:1", "ollama/ollama", "other", "x")
     fix_executor = executor(host)
-    fix = action(FixKind.PULL_RECREATE, (), targets=("image-ollama-ollama",))
+    fix = action("rebuilt_image", (), targets=("image-ollama-ollama",))
     outcome = fix_executor.execute(fix, fix_executor.prepare(fix))
     assert outcome.ok, outcome.text
     assert host.jobs == [("update-compose-services", "ollama", "ollama", "web"),
@@ -106,18 +107,19 @@ def test_pull_recreate_refuses_a_bad_project_name() -> None:
     host = FakeHost()
     host.add("x", "sha256:1", "x/x", "Bad Project", "x", digests=("x/x@sha256:" + "1" * 64,))
     with pytest.raises(FixError, match="Compose project name"):
-        executor(host).prepare(action(FixKind.PULL_RECREATE, (), targets=("image-x-x",)))
+        executor(host).prepare(action("rebuilt_image", (), targets=("image-x-x",)))
 
 
 def test_pull_recreate_stops_if_the_target_is_gone() -> None:
     with pytest.raises(FixError, match="no Compose container"):
-        executor().prepare(action(FixKind.PULL_RECREATE, (), targets=("image-gone",)))
+        executor().prepare(action("rebuilt_image", (), targets=("image-gone",)))
 
 
-def test_manual_and_waiting_fixes_have_no_command() -> None:
-    for kind in (FixKind.MANUAL, FixKind.WAITING):
-        with pytest.raises(FixError, match="has no command"):
-            executor().steps(action(kind, ()), [])
+def test_a_manual_fix_and_an_unknown_solver_have_no_command() -> None:
+    with pytest.raises(FixError, match="has no command"):
+        executor().prepare(action("own_libraries", ()))
+    with pytest.raises(FixError, match="no solver has the name gone"):
+        executor().prepare(action("gone", ()))
 
 
 ORDER = threading.Lock()
@@ -127,7 +129,7 @@ def approvals(tmp_path: Path) -> tuple[Store, Approvals, list[int], FakePoster]:
     store = Store(tmp_path / "state.db")
     woken: list[int] = []
     poster = FakePoster()
-    handler = Approvals(store, ("nestor",), lambda: woken.append(1), FixPosts(store, poster, "http://cb"), ORDER,
+    handler = Approvals(store, ("nestor",), lambda: woken.append(1), FixPosts(store, poster, "http://cb", (3, 0)), ORDER,
                         lambda work: work())
     return store, handler, woken, poster
 
@@ -175,7 +177,8 @@ class FailingStore(Store):
     """A store that cannot change the state of a fix."""
 
     def transition(self, action_id: str, old: tuple[ActionStatus, ...], new: ActionStatus,
-                   approved_by: str | None = None, result: str | None = None) -> bool:
+                   approved_by: str | None = None, result: str | None = None,
+                   reboot_choice: RebootChoice | None = None) -> bool:
         raise StoreError("the database is not writable")
 
 
@@ -184,7 +187,7 @@ def test_a_store_error_of_a_click_does_not_block_the_next_click(tmp_path: Path) 
     poster = FakePoster()
     order = threading.Lock()
     handler = Approvals(store=store, approvers=("nestor",), wake=lambda: None,
-                        posts=FixPosts(store=store, poster=poster, callback_url="http://cb"), order=order,
+                        posts=FixPosts(store=store, poster=poster, callback_url="http://cb", reboot_time=(3, 0)), order=order,
                         later=lambda work: work())
     add(store=store, poster=poster, fix=action())
     click = request(user="nestor", context={"op": "approve", "action_id": "a1", "token": "tok"})
@@ -197,7 +200,7 @@ def test_a_store_error_of_a_click_does_not_block_the_next_click(tmp_path: Path) 
 
 def test_mark_done_ticks_a_manual_fix(tmp_path: Path) -> None:
     store, handler, woken, poster = approvals(tmp_path)
-    fix = add(store, poster, action(kind=FixKind.MANUAL, status=ActionStatus.MANUAL))
+    fix = add(store, poster, action(solver="own_libraries", status=ActionStatus.MANUAL))
     status, _ = handler.handle(request("nestor", {"op": "approve", "action_id": "a1", "token": "tok"}))
     assert "Not changed" in json.dumps(_) and not poster.replies     # a manual fix has no approval
     status, _ = handler.handle(request("nestor", {"op": "mark_done", "action_id": "a1", "token": "tok"}))
@@ -210,9 +213,9 @@ def test_mark_done_ticks_a_manual_fix(tmp_path: Path) -> None:
     assert done is not None and done.status is ActionStatus.DONE
 
 
-def test_next_run_is_today_or_tomorrow() -> None:
-    assert next_run(datetime(2026, 11, 22, 21, 0), 22, 0) == datetime(2026, 11, 22, 22, 0)
-    assert next_run(datetime(2026, 11, 22, 22, 0), 22, 0) == datetime(2026, 11, 23, 22, 0)
+def test_the_next_time_is_today_or_tomorrow() -> None:
+    assert next_time(datetime(2026, 11, 22, 21, 0), 22, 0) == datetime(2026, 11, 22, 22, 0)
+    assert next_time(datetime(2026, 11, 22, 22, 0), 22, 0) == datetime(2026, 11, 23, 22, 0)
 
 
 CONFIG = """\
@@ -223,25 +226,15 @@ listen: {host: 0.0.0.0, port: 8080}
 mattermost:
   base_url: http://mattermost:8065
   channel: my-team:security-alerts
-  callback_url: http://gustav_security_scanner:8080/mattermost/action
+  callback_url: http://maya_cve_scanner:8080/mattermost/action
   token_secret: mattermost_token
   mention_on_critical: all
 trivy:
   image: aquasec/trivy:<version>@sha256:<index digest>
   timeout: 30m
   hidden_paths: [/home, /root, /mnt, /media, /var/lib/docker, /proc, /sys, /run]
-planner:
-  url: http://h:38443
-  agents:
-    claude: {tools: [WebSearch, WebFetch], effort: medium}
-    opencode: {tools: [webfetch, websearch]}
-  models: [claude:<model>, claude:other]
-  model: claude:<model>
-  workspace: gustav_security_scanner
-  batch: 5
-  timeout_seconds: 1800
 docker:
-  hostops: /run/gustav/hostops.sock
+  hostops: /run/maya/hostops.sock
   aio_mastercontainer: nextcloud-aio-mastercontainer
   aio_image_prefix: ghcr.io/nextcloud-releases/
 deployment:
@@ -250,25 +243,13 @@ deployment:
   host_name: h
   local_images:
     app: {project_folder: projects/g/app, deploy_folder: app}
-exposure: {traefik_container: traefik, traefik_routes: /etc/traefik/dynamic.yaml}
 log_level: INFO
 credentials:
   vault: vault-example
   socket: /run/example/maya-creds-vaultkeeper-daemon.sock
   secrets:
-    mattermost_token: {system: Example Mattermost 01, key: token, env: GUSTAV_SECURITY_SCANNER_MATTERMOST_TOKEN}
-    broker_username: {system: Example Broker 01, key: username, env: GUSTAV_SECURITY_SCANNER_BROKER_USERNAME}
-    broker_password: {system: Example Broker 01, key: password, env: GUSTAV_SECURITY_SCANNER_BROKER_PASSWORD}
+    mattermost_token: {system: Example Mattermost 01, key: token, env: MAYA_CVE_SCANNER_MATTERMOST_TOKEN}
 """
-
-
-def test_the_exposure_has_the_defaults_of_traefik() -> None:
-    raw = yaml.safe_load(CONFIG)
-    raw["deployment"]["host_clone"] = "/home/u/repos/deployment_h"
-    raw["trivy"]["image"] = "aquasec/trivy:0.76.2@sha256:" + "b" * 64
-    del raw["exposure"]
-    exposure = parse(raw).exposure
-    assert (exposure.traefik_container, exposure.traefik_routes) == ("traefik", "/home/traefik/.config/traefik/dynamic.yaml")
 
 
 def test_the_configuration_needs_a_digest() -> None:
@@ -282,46 +263,21 @@ def test_the_configuration_needs_a_digest() -> None:
     assert parse(raw).schedule == (22, 0)
     del raw["schedule"]
     assert parse(raw).schedule is None                     # the deployment sets the time
-    planner = parse(raw).planner
-    assert (planner.agent, planner.model) == ("claude", "<model>")
-    raw["planner"]["model"] = "claude:haiku"
-    with pytest.raises(ConfigError, match="planner.models"):
+    assert parse(raw).reboot_time == (3, 0)
+    raw["reboot_time"] = "04:30"
+    assert parse(raw).reboot_time == (4, 30)
+    raw["reboot_time"] = "off"
+    with pytest.raises(ConfigError, match="reboot_time: expected HH:MM"):
         parse(raw)
-    raw["planner"]["model"] = "claude:<model>"
-    assert parse(raw).planner.url == "http://h:38443"     # the configured URL
-    del raw["planner"]["url"]
-    assert parse(raw).planner.url == "http://gustav_agent_broker:38443"
-
-
-def test_planner_models_choose_agent_tools_and_effort() -> None:
-    planner = settings().planner
-    assert (planner.agent, planner.model, planner.effort, planner.allow_tools) == (
-        "claude", "opus", "medium", ("WebSearch", "WebFetch"))
-    other = planner.choose("opencode:cloudflare/@cf/openai/gpt-oss-120b")
-    assert (other.agent, other.model, other.effort, other.allow_tools) == (
-        "opencode", "cloudflare/@cf/openai/gpt-oss-120b", None, ("webfetch", "websearch"))
-    with pytest.raises(ConfigError):
-        planner.choose("opencode:other")
-
-
-def test_a_dry_run_is_not_a_setting() -> None:
-    raw = yaml.safe_load(CONFIG)
-    raw["trivy"]["image"] = "aquasec/trivy:0.76.2@sha256:" + "b" * 64
-    raw["deployment"]["host_clone"] = "/home/u/repos/deployment_h"
-    assert parse(raw).dry_run is False
-    for removed in ("dry_run", "apply_fixes"):
-        with pytest.raises(ConfigError, match="only scan --dry-run"):
-            parse({**raw, removed: True})
 
 
 def test_the_hostops_socket_has_a_default_and_is_required() -> None:
     raw = yaml.safe_load(CONFIG)
     raw["trivy"]["image"] = "aquasec/trivy:0.76.2@sha256:" + "b" * 64
     raw["deployment"]["host_clone"] = "/home/u/repos/deployment_h"
-    assert parse(raw).docker.hostops == "/run/gustav/hostops.sock"
-    assert "self_image" not in raw["docker"]
+    assert parse(raw).docker.hostops == "/run/maya/hostops.sock"
     del raw["docker"]["hostops"]
-    assert parse(raw).docker.hostops == "/run/gustav/hostops.sock"
+    assert parse(raw).docker.hostops == "/run/maya/hostops.sock"
     for bad in ("", "hostops.sock"):
         raw["docker"]["hostops"] = bad
         with pytest.raises(ConfigError, match="docker.hostops"):

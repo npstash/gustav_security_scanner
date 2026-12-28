@@ -1,4 +1,4 @@
-"""The listener of the Mattermost buttons: Approve, Mark done of a manual fix, Ignore and Unignore.
+"""The listener of the Mattermost buttons: the approvals, Mark done of a manual fix, Ignore and Unignore.
 
 Mattermost posts the context of the button and the user name. The listener accepts a request only if the token
 of each action matches, and the user is an approver. Mattermost does not show the context of a button to the
@@ -17,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from .jsonutil import as_dict, as_str
 from .fixposts import FixPosts
 from .mattermost import stamp
-from .models import ActionStatus, FixAction, FixKind
+from .models import ActionStatus, FixAction, RebootChoice
 from .store import Store
 
 log = logging.getLogger(__name__)
@@ -47,41 +47,53 @@ class Operation(ABC):
 class Transition(Operation):
     """A change from one of the statuses ``before`` to ``after``, with a status line."""
 
-    def __init__(self, before: tuple[ActionStatus, ...], after: ActionStatus, line: str,
-                 approval: bool = False) -> None:
+    def __init__(self, before: tuple[ActionStatus, ...], after: ActionStatus, line: str) -> None:
         self._before = before
         self._after = after
         self._line = line
-        self._approval = approval
 
     def apply(self, store: Store, action: FixAction, user: str) -> bool:
         return store.transition(action.id, self._before, self._after, approved_by=user)
 
     def show(self, posts: FixPosts, action: FixAction, user: str, when: str) -> None:
-        posts.change(action.id, self._line.format(when=when, user=user), approval=self._approval)
+        posts.change(action.id, self._line.format(when=when, user=user))
 
     def reply(self) -> str:
         return f"{self._after.value.capitalize()}."
 
 
-class Approve(Transition):
-    """The approval: the approval line, then Queued. The worker can start the fix."""
+class Approve(Operation):
+    """The approval: the approval line, then Queued. The worker can start the fix.
+
+    ``reboot``: the reboot after the commands. Only a fix that needs a reboot accepts one.
+    """
 
     wakes_worker = True
 
-    def __init__(self) -> None:
-        super().__init__((ActionStatus.AWAITING,), ActionStatus.APPROVED, "Approved at {when} by {user}.", True)
+    def __init__(self, reboot: RebootChoice = RebootChoice.NONE) -> None:
+        self._reboot = reboot
+
+    def apply(self, store: Store, action: FixAction, user: str) -> bool:
+        if self._reboot is not RebootChoice.NONE and not action.reboot:
+            return False
+        return store.transition(action.id, (ActionStatus.AWAITING,), ActionStatus.APPROVED, approved_by=user,
+                                reboot_choice=self._reboot)
 
     def show(self, posts: FixPosts, action: FixAction, user: str, when: str) -> None:
-        super().show(posts, action, user, when)
+        reboot = {RebootChoice.NONE: "", RebootChoice.NOW: ", with a reboot now",
+                  RebootChoice.SCHEDULED: f", with a reboot at {posts.reboot_time}"}[self._reboot]
+        posts.change(action.id, f"Approved at {when} by {user}{reboot}.", approval=True)
         posts.change(action.id, f"Queued at {when}.")
+
+    def reply(self) -> str:
+        return "Approved."
 
 
 class Unignore(Operation):
     """Put an ignored fix back into its first state, with its description and its buttons."""
 
     def apply(self, store: Store, action: FixAction, user: str) -> bool:
-        first = ActionStatus.MANUAL if action.kind is FixKind.MANUAL else ActionStatus.AWAITING
+        first = ActionStatus.MANUAL if action.manual else ActionStatus.AWAITING
         return store.reset(action.id, ActionStatus.IGNORED, first)
 
     def show(self, posts: FixPosts, action: FixAction, user: str, when: str) -> None:
@@ -94,6 +106,8 @@ class Unignore(Operation):
 OPEN = (ActionStatus.AWAITING, ActionStatus.MANUAL)
 OPERATIONS: dict[str, Operation] = {
     "approve": Approve(),
+    "approve_reboot_now": Approve(reboot=RebootChoice.NOW),
+    "approve_reboot_scheduled": Approve(reboot=RebootChoice.SCHEDULED),
     "mark_done": Transition((ActionStatus.MANUAL,), ActionStatus.DONE, "Marked done at {when} by {user}."),
     "ignore": Transition(OPEN, ActionStatus.IGNORED, "Marked to ignore at {when} by {user}."),
     "unignore": Unignore(),

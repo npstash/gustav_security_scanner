@@ -17,10 +17,11 @@ log = logging.getLogger(__name__)
 
 
 class FixPosts:
-    def __init__(self, store: Store, poster: Poster, callback_url: str) -> None:
+    def __init__(self, store: Store, poster: Poster, callback_url: str, reboot_time: tuple[int, int]) -> None:
         self._store = store
         self._poster = poster
         self._callback_url = callback_url
+        self.reboot_time = f"{reboot_time[0]:02}:{reboot_time[1]:02}"
 
     def post(self, payload: dict[str, object], root_id: str = "") -> str:
         """Post a message or a reply. Its post ID, or "" if Mattermost refused it."""
@@ -47,7 +48,7 @@ class FixPosts:
 
     def publish(self, action: FixAction) -> None:
         """The root post of a new fix."""
-        post_id = self.post(fix_message(action, self._callback_url))
+        post_id = self.post(fix_message(action, self._callback_url, self.reboot_time))
         if post_id:
             self._store.set_post(action.id, post_id)
 
@@ -78,4 +79,4 @@ class FixPosts:
     def _refresh(self, action_id: str) -> None:
         action = self._store.get(action_id)
         if action is not None and action.post_id:
-            self.update(action.post_id, fix_message(action, self._callback_url))
+            self.update(action.post_id, fix_message(action, self._callback_url, self.reboot_time))
